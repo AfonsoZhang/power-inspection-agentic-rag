@@ -93,8 +93,8 @@ def _latest_inspection(history: list[dict]) -> dict[str, date]:
 def _open_defects(cases: list[dict], history: list[dict]) -> dict[str, list[dict]]:
     """按资产归集**未闭环**缺陷。
 
-    闭环判据：该缺陷发现日之后存在更晚的巡检记录，且那次记录的 findings 里不再出现该 case_id
-    —— 复查过且没再复现，视为已消缺。数据里没有独立的消缺台账，这是能从现有字段推出的最强证据。
+    闭环判据：该缺陷发现日之后**最新一次**巡检记录的 findings 里不再出现该 case_id
+    —— 以最新复查结果为准，避免中间漏报、后续复现的缺陷被误判已消缺。
     """
     later_findings: dict[str, list[tuple[date, set[str]]]] = {}
     for h in history:
@@ -106,26 +106,39 @@ def _open_defects(cases: list[dict], history: list[dict]) -> dict[str, list[dict
     for c in cases:
         aid = c["asset_id"]
         found = _parse_date(c["discovery_date"])
-        closed = any(
-            d > found and c["case_id"] not in findings
-            for d, findings in later_findings.get(aid, [])
-        )
+        after = [(d, findings) for d, findings in later_findings.get(aid, []) if d > found]
+        if after:
+            latest_date = max(d for d, _ in after)
+            latest_findings = set().union(*(f for d, f in after if d == latest_date))
+            closed = c["case_id"] not in latest_findings
+        else:
+            closed = False
         if not closed:
             by_asset.setdefault(aid, []).append(c)
     return by_asset
 
 
-def collect_tasks(reference_date: str, line_name: str | None = None) -> list[MissionTask]:
-    """识别到参考日期为止需要出动无人机的杆塔。"""
+def collect_tasks(
+    reference_date: str,
+    line_name: str | None = None,
+    *,
+    lookahead_days: int = 0,
+) -> list[MissionTask]:
+    """识别到参考日期（含可选提前纳入窗口 lookahead_days）为止需要出动无人机的杆塔。
+
+    注意：案例与巡检历史按 <= reference_date 过滤，避免历史日期回放时读到未来记录；
+    overdue_days 始终以 reference_date 为基准计算，不被 lookahead_days 虚增。
+    """
     cfg = load_config()
     mission_cfg = cfg["mission"]
     recheck_days = mission_cfg["recheck_days_by_severity"]
     routine_interval = mission_cfg["routine_interval_days"]
 
     ref = _parse_date(reference_date)
+    horizon = ref + timedelta(days=max(0, int(lookahead_days)))
     assets = load_assets()
-    cases = load_defect_cases()
-    history = load_inspection_history()
+    cases = [c for c in load_defect_cases() if _parse_date(c["discovery_date"]) <= ref]
+    history = [h for h in load_inspection_history() if _parse_date(h["date"]) <= ref]
     latest = _latest_inspection(history)
     defects = _open_defects(cases, history)
 
@@ -155,7 +168,7 @@ def collect_tasks(reference_date: str, line_name: str | None = None) -> list[Mis
 
         last = latest.get(aid)
         due = (last + timedelta(days=routine_interval)) if last else ref
-        if due <= ref:
+        if due <= horizon:
             reason = (f"距上次巡检 {(ref - last).days} 天，超过例行间隔 {routine_interval} 天"
                       if last else "无巡检记录，需首次建档巡视")
             tasks.append(MissionTask(
@@ -217,8 +230,10 @@ def plan_mission(reference_date: str, line_name: str | None = None) -> MissionPl
 
     # 航程优化只在**同优先级组内**做：时效是硬约束（I 级不能因为顺路被排到 III 级后面），
     # 省航程是软目标，所以按优先级分组、组内各自 2-opt，再按优先级顺序拼接。
+    known_priorities = ("I", "II", "III", "routine")
+    extra_priorities = tuple(dict.fromkeys(t.priority for t in tasks if t.priority not in known_priorities))
     ordered: list[MissionTask] = []
-    for priority in ("I", "II", "III", "routine"):
+    for priority in (*known_priorities, *extra_priorities):
         group = [t for t in tasks if t.priority == priority]
         if not group:
             continue

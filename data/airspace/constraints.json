@@ -75,8 +75,8 @@
     "min_temperature_c": -10.0,
     "prohibited_conditions": [
       "雷暴",
-      "降雨",
-      "降雪",
+      "雨",
+      "雪",
       "冰雹",
       "雾",
       "沙尘"

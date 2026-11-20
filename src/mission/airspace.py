@@ -18,7 +18,7 @@ from ..config import load_config
 from ..ingestion.text_loader import load_assets
 from .geo import haversine_km
 
-VERDICT_RANK = {"allowed": 0, "restricted": 1, "forbidden": 2}
+VERDICT_RANK = {"allowed": 0, "restricted": 1, "unknown": 1, "forbidden": 2}
 
 
 @dataclass
@@ -111,8 +111,14 @@ def check_weather(weather: dict | None) -> WeatherVerdict:
     return WeatherVerdict("forbidden" if reasons else "allowed", reasons)
 
 
-def check_asset(asset_id: str, requested_agl_m: float) -> AssetClearance:
-    assets = load_assets()
+def check_asset(
+    asset_id: str,
+    requested_agl_m: float,
+    *,
+    assets: dict | None = None,
+    constraints: dict | None = None,
+) -> AssetClearance:
+    assets = assets if assets is not None else load_assets()
     asset = assets.get(asset_id)
     if not asset:
         return AssetClearance(
@@ -120,7 +126,7 @@ def check_asset(asset_id: str, requested_agl_m: float) -> AssetClearance:
             requested_agl_m=requested_agl_m, reasons=[f"资产 {asset_id} 不在档案库中，无法校验塔位空域"],
         )
 
-    constraints = load_constraints()
+    constraints = constraints if constraints is not None else load_constraints()
     point = (asset["location"]["lat"], asset["location"]["lon"])
 
     hits: list[ZoneHit] = []
@@ -160,11 +166,15 @@ def check_flight(asset_ids: list[str], *, agl_m: float | None = None,
     requested = float(agl_m if agl_m is not None else constraints["default_agl_m"])
 
     weather_verdict = check_weather(weather)
-    assets = [check_asset(aid, requested) for aid in asset_ids]
+    all_assets = load_assets()
+    assets = [
+        check_asset(aid, requested, assets=all_assets, constraints=constraints)
+        for aid in asset_ids
+    ]
 
     worst = max(
         [VERDICT_RANK.get(a.verdict, 0) for a in assets]
-        + [VERDICT_RANK.get(weather_verdict.verdict, 0)],
+        + [VERDICT_RANK.get(weather_verdict.verdict, 1)],
         default=0,
     )
     verdict = {0: "allowed", 1: "restricted", 2: "forbidden"}[worst]
@@ -185,7 +195,7 @@ def check_flight(asset_ids: list[str], *, agl_m: float | None = None,
     if limited:
         lowest = min(a.allowed_agl_m for a in limited)
         recs.append(f"限高塔位共 {len(limited)} 基，本架次作业真高须整体压到 {lowest:.0f} m 以下。")
-    if verdict == "allowed":
+    if verdict == "allowed" and weather_verdict.verdict == "allowed":
         recs.append("空域与气象均满足，可按计划放飞；仍须保持对带电体的最小安全距离。")
 
     return ClearanceReport(verdict, requested, weather_verdict, assets, recs)

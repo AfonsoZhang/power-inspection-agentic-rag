@@ -24,8 +24,14 @@ def path_length_km(points: list[Point]) -> float:
 def nearest_neighbor_order(points: list[Point], start: int = 0) -> list[int]:
     """最近邻构造初始访问顺序，返回下标序列。"""
     n = len(points)
-    if n <= 2:
-        return list(range(n))
+    if n == 0:
+        return []
+    if not (0 <= start < n):
+        raise ValueError(f"start={start} 越界，有效范围 [0, {n - 1}]")
+    if n == 1:
+        return [start]
+    if n == 2:
+        return [start, 1 - start]
     unvisited = set(range(n)) - {start}
     order = [start]
     while unvisited:
@@ -48,8 +54,8 @@ def two_opt(points: list[Point], order: list[int], max_passes: int = 20) -> list
     best_len = seg_len(best)
     for _ in range(max_passes):
         improved = False
-        for i in range(1, len(best) - 2):
-            for j in range(i + 1, len(best) - 1):
+        for i in range(1, len(best) - 1):
+            for j in range(i + 1, len(best)):
                 cand = best[:i] + best[i : j + 1][::-1] + best[j + 1 :]
                 cand_len = seg_len(cand)
                 if cand_len < best_len - 1e-9:
