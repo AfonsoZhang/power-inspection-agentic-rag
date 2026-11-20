@@ -13,6 +13,8 @@ from typing import Any
 
 from ..config import load_config
 
+_CLIENT_CACHE: dict[str, Any] = {}
+
 
 def get_client():
     # chromadb 是重依赖，延迟到真正建连时再 import，方便纯逻辑单测免装
@@ -22,10 +24,13 @@ def get_client():
     cfg = load_config()
     persist_dir: Path = cfg["_paths"]["chroma_dir"]
     persist_dir.mkdir(parents=True, exist_ok=True)
-    return chromadb.PersistentClient(
-        path=str(persist_dir),
-        settings=Settings(anonymized_telemetry=False, allow_reset=True),
-    )
+    key = str(persist_dir.resolve())
+    if key not in _CLIENT_CACHE:
+        _CLIENT_CACHE[key] = chromadb.PersistentClient(
+            path=str(persist_dir),
+            settings=Settings(anonymized_telemetry=False, allow_reset=True),
+        )
+    return _CLIENT_CACHE[key]
 
 
 def get_or_create_collection(name: str):
@@ -76,9 +81,14 @@ def _clean_metadata(meta: dict[str, Any]) -> dict[str, Any]:
 
 def query(collection, embedding: list[float], top_k: int = 5,
           where: dict | None = None) -> list[dict]:
+    if top_k <= 0:
+        return []
+    count = collection.count()
+    if count == 0:
+        return []
     res = collection.query(
         query_embeddings=[embedding],
-        n_results=top_k,
+        n_results=min(top_k, count),
         where=where,
     )
     out: list[dict] = []

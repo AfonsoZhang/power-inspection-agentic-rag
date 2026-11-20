@@ -108,10 +108,11 @@ def run_basic_rag(question: str) -> dict:
 def run_agent_text(question: str) -> dict:
     t0 = time.time()
     result = run_agent(question)
-    contexts = []
-    for step in result.steps:
-        if step.step_type == "tool_result":
-            contexts.append(step.content)
+    contexts = [
+        step.raw_content if step.raw_content is not None else step.content
+        for step in result.steps
+        if step.step_type == "tool_result"
+    ]
     return {
         "answer": result.answer,
         "contexts": contexts,
@@ -124,10 +125,11 @@ def run_agent_image(question: str, image_path: str) -> dict:
     t0 = time.time()
     full_path = str(ROOT / image_path)
     result = run_agent(question, image_path=full_path)
-    contexts = []
-    for step in result.steps:
-        if step.step_type == "tool_result":
-            contexts.append(step.content)
+    contexts = [
+        step.raw_content if step.raw_content is not None else step.content
+        for step in result.steps
+        if step.step_type == "tool_result"
+    ]
     return {
         "answer": result.answer,
         "contexts": contexts,

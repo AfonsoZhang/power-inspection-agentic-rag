@@ -1,19 +1,77 @@
 """多路召回入口
 
-- retrieve_regulations: 规程文本召回
-- retrieve_cases: 历史案例召回（支持 asset_type / defect_type 元数据过滤）
+- retrieve_regulations: 规程文本召回（向量 + 轻量 BM25 混合召回，RRF 融合）
+- retrieve_cases: 历史案例召回（支持 asset_type / defect_type / asset_id 元数据过滤）
 - retrieve_asset_history: 该资产的巡检历史（结构化检索，无需向量化）
 - fuse_rrf: 多路结果 RRF 融合
 """
 from __future__ import annotations
 
-from collections import defaultdict
+import math
+import re
+from collections import Counter, defaultdict
 from typing import Any
 
 from ..config import load_config
 from ..generation.llm_client import embed_text
-from ..ingestion.text_loader import get_asset_history, load_assets
+from ..ingestion.text_loader import get_asset_history, load_assets, load_regulation_chunks
+from ..router.intent_router import extract_asset_id
 from .vector_store import get_or_create_collection, query
+
+_ASCII_TOKEN_RE = re.compile(r"[a-z0-9]+(?:[-_.][a-z0-9]+)*")
+_CJK_RUN_RE = re.compile(r"[一-龥]+")
+
+
+def tokenize_hybrid(text: str) -> list[str]:
+    """轻量中英混合分词（零外部依赖）：英文/数字按词，中文按字 + bigram。"""
+    lower = text.lower()
+    tokens = _ASCII_TOKEN_RE.findall(lower)
+    for run in _CJK_RUN_RE.findall(lower):
+        tokens.extend(run)
+        tokens.extend(run[i : i + 2] for i in range(len(run) - 1))
+    return tokens
+
+
+def bm25_search(query_text: str, docs: list[dict], *, top_k: int = 6,
+                k1: float = 1.5, b: float = 0.75) -> list[dict]:
+    """纯 Python 轻量 BM25，用于和向量检索互补（编号、短表格、精确术语）。"""
+    q_tokens = tokenize_hybrid(query_text)
+    if not q_tokens or not docs or top_k <= 0:
+        return []
+
+    tokenized = [tokenize_hybrid(d.get("document", "")) for d in docs]
+    n_docs = len(docs)
+    avgdl = sum(len(t) for t in tokenized) / n_docs or 1.0
+
+    df: Counter[str] = Counter()
+    for toks in tokenized:
+        df.update(set(toks))
+
+    q_counts = Counter(q_tokens)
+    scored: list[tuple[float, int]] = []
+    for idx, toks in enumerate(tokenized):
+        if not toks:
+            continue
+        tf = Counter(toks)
+        dl = len(toks)
+        score = 0.0
+        for term, qf in q_counts.items():
+            f = tf.get(term, 0)
+            if f == 0:
+                continue
+            idf = math.log((n_docs - df[term] + 0.5) / (df[term] + 0.5) + 1.0)
+            denom = f + k1 * (1.0 - b + b * dl / avgdl)
+            score += qf * idf * (f * (k1 + 1.0) / denom)
+        if score > 0:
+            scored.append((score, idx))
+
+    scored.sort(key=lambda x: x[0], reverse=True)
+    out: list[dict] = []
+    for s, idx in scored[:top_k]:
+        item = dict(docs[idx])
+        item["bm25_score"] = round(s, 4)
+        out.append(item)
+    return out
 
 
 def retrieve_regulations(question: str, top_k: int | None = None) -> list[dict]:
@@ -21,29 +79,57 @@ def retrieve_regulations(question: str, top_k: int | None = None) -> list[dict]:
     top_k = top_k or cfg["retrieval"]["text_top_k"]
     coll = get_or_create_collection(cfg["vector_store"]["regulations_collection"])
     emb = embed_text(question)
-    return query(coll, emb, top_k=top_k)
+    vec_hits = query(coll, emb, top_k=top_k)
+
+    # 词法 BM25 补位（对编号、短表格和精确术语更敏感），再经 RRF 融合
+    reg_docs = [
+        {
+            "id": c.chunk_id,
+            "document": c.text,
+            "metadata": {"source": c.source, "section_path": c.section_path},
+        }
+        for c in load_regulation_chunks()
+    ]
+    lex_hits = bm25_search(question, reg_docs, top_k=top_k)
+    if not lex_hits:
+        return vec_hits
+    return fuse_rrf([vec_hits, lex_hits], top_k=top_k)
 
 
 def retrieve_cases(question: str, *, defect_type: str | None = None,
                    asset_type: str | None = None,
+                   asset_id: str | None = None,
                    top_k: int | None = None) -> list[dict]:
     cfg = load_config()
     top_k = top_k or cfg["retrieval"]["case_top_k"]
     coll = get_or_create_collection(cfg["vector_store"]["cases_collection"])
     emb = embed_text(question)
 
-    where: dict[str, Any] | None = None
-    filters: list[dict] = []
-    if defect_type:
-        filters.append({"defect_type": {"$eq": defect_type}})
-    if asset_type:
-        filters.append({"asset_type": {"$eq": asset_type}})
-    if len(filters) == 1:
-        where = filters[0]
-    elif len(filters) > 1:
-        where = {"$and": filters}
+    def _build_where(aid: str | None) -> dict[str, Any] | None:
+        filters: list[dict] = []
+        if defect_type:
+            filters.append({"defect_type": {"$eq": defect_type}})
+        if asset_type:
+            filters.append({"asset_type": {"$eq": asset_type}})
+        if aid:
+            filters.append({"asset_id": {"$eq": aid}})
+        if len(filters) == 1:
+            return filters[0]
+        if len(filters) > 1:
+            return {"$and": filters}
+        return None
 
-    return query(coll, emb, top_k=top_k, where=where)
+    if asset_id:
+        return query(coll, emb, top_k=top_k, where=_build_where(asset_id))
+
+    vec_hits = query(coll, emb, top_k=top_k, where=_build_where(None))
+    # 问题里直接带资产编号时，补一路精确 asset_id 过滤并融合，避免向量漏掉编号匹配
+    inferred_aid = extract_asset_id(question)
+    if inferred_aid:
+        exact_hits = query(coll, emb, top_k=top_k, where=_build_where(inferred_aid))
+        if exact_hits:
+            return fuse_rrf([exact_hits, vec_hits], top_k=top_k)
+    return vec_hits
 
 
 def retrieve_asset_card(asset_id: str) -> dict | None:

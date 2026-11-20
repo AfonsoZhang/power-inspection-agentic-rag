@@ -21,9 +21,9 @@ from src.generation.report_generator import answer_question  # noqa: E402
 GOLDEN_PATH = ROOT / "eval" / "golden_qa.jsonl"
 RESULTS_DIR = ROOT / "eval" / "results"
 
-LEVEL_RE = re.compile(r"(I{1,3}|1|2|3)\s*级")
+LEVEL_RE = re.compile(r"(I{1,3}|[1-3])\s*级(?![风])")
 CASE_RE = re.compile(r"C\d{4}")
-SECTION_RE = re.compile(r"§\s*\d+(?:\.\d+)*")
+SECTION_RE = re.compile(r"(?:§\s*\d+(?:\.\d+)*|第[一二三四五六七八九十]+章|\b\d+\.\d+(?:\.\d+)*\b|REG-\d+)")
 
 
 def load_samples() -> list[dict]:
@@ -56,7 +56,12 @@ def evaluate_one(sample: dict) -> dict:
 
     gt_levels = normalize_level(sample["ground_truth"])
     ans_levels = normalize_level(answer)
-    level_match = bool(gt_levels) and gt_levels.issubset(ans_levels)
+    # 避免罗列全部 I/II/III 级刷满分：当标准答案只有单一等级时，回答不应同时命中三个等级
+    level_match = (
+        bool(gt_levels)
+        and gt_levels.issubset(ans_levels)
+        and (len(gt_levels) > 1 or len(ans_levels) <= 2)
+    )
 
     expected_cases = set(CASE_RE.findall(sample["ground_truth"]))
     actual_cases = set(CASE_RE.findall(answer))
@@ -77,8 +82,11 @@ def evaluate_one(sample: dict) -> dict:
 
 
 def main() -> None:
-    samples = load_samples()
-    print(f"载入 Golden 样本 {len(samples)} 条\n")
+    all_samples = load_samples()
+    # 纯文本基础 RAG 链路不评测多模态图像题，与 retrieval_eval 口径保持一致
+    samples = [s for s in all_samples if not s.get("image_path")]
+    skipped = len(all_samples) - len(samples)
+    print(f"载入 Golden 纯文本样本 {len(samples)} 条（跳过多模态题 {skipped} 条）\n")
     results = []
     for s in samples:
         r = evaluate_one(s)

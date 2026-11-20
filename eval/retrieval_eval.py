@@ -69,23 +69,32 @@ def evaluate(k: int) -> dict:
         case_refs = [r.split("::", 1)[1] for r in refs if r.startswith("case::")]
         asset_refs = [r.split("::", 1)[1] for r in refs if r.startswith("asset::")]
 
-        ranked: list[str] = []   # 归一化后的召回结果标识，按排名
-        if reg_refs:
-            ranked += [h["id"] for h in retrieve_regulations(s["question"], top_k=k)]
-        if case_refs:
-            ranked += [f"case::{h['id']}" for h in retrieve_cases(s["question"], top_k=k)]
-
         matched: set[str] = set()
-        first_rank = None
-        for rank, item in enumerate(ranked, 1):
-            for ref in reg_refs:
-                if chunk_matches(item, ref):
-                    matched.add(ref)
-                    first_rank = first_rank or rank
-            for cid in case_refs:
-                if item == f"case::{cid}":
-                    matched.add(f"case::{cid}")
-                    first_rank = first_rank or rank
+        first_ranks: list[int] = []
+
+        if reg_refs:
+            reg_ids = [h["id"] for h in retrieve_regulations(s["question"], top_k=k)]
+            reg_first = None
+            for rank, item in enumerate(reg_ids, 1):
+                for ref in reg_refs:
+                    if chunk_matches(item, ref):
+                        matched.add(ref)
+                        reg_first = reg_first or rank
+            if reg_first is not None:
+                first_ranks.append(reg_first)
+
+        if case_refs:
+            case_ids = [h["id"] for h in retrieve_cases(s["question"], top_k=k)]
+            case_first = None
+            for rank, item in enumerate(case_ids, 1):
+                for cid in case_refs:
+                    if item == cid:
+                        matched.add(f"case::{cid}")
+                        case_first = case_first or rank
+            if case_first is not None:
+                first_ranks.append(case_first)
+
+        first_rank = min(first_ranks) if first_ranks else None
 
         n_refs = len(reg_refs) + len(case_refs)
         per_sample.append({
