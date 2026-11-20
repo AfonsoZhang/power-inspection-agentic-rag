@@ -105,3 +105,21 @@ def test_compiled_policy_is_never_returned_unvalidated():
     for fn in (_scripted(VALID), _scripted(UNSAFE, VALID), _scripted(UNSAFE), _scripted("胡说")):
         result: CompileResult = compile_policy("随便", complete_fn=fn, max_repairs=1)
         assert result.policy.validate() == []
+
+
+@pytest.mark.parametrize("bad_param", ["auto", None, True])
+def test_non_numeric_or_bool_params_trigger_repair_instead_of_crashing(bad_param):
+    bad = default_policy().to_dict()
+    for n in bad["nodes"]:
+        if n["skill"] == "screen_airspace":
+            n["params"] = {"agl_m": bad_param}
+    r = compile_policy("低空作业", complete_fn=_scripted(json.dumps(bad), VALID))
+    assert r.repaired and not r.used_fallback
+    assert any("越出取值域" in e for e in r.errors_seen[0])
+
+
+def test_malformed_edges_trigger_repair_instead_of_crashing():
+    bad = default_policy().to_dict()
+    bad["edges"] = [["only_one"]]
+    r = compile_policy("正常排班", complete_fn=_scripted(json.dumps(bad), VALID))
+    assert r.repaired and not r.used_fallback

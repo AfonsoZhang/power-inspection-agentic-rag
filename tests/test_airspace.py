@@ -127,3 +127,18 @@ def test_report_lists_blocked_assets_in_recommendations():
 def test_format_report_carries_the_synthetic_data_disclaimer():
     text = format_report(check_flight(list(load_assets())[:3], weather=GOOD_WEATHER))
     assert "合成演示数据" in text
+
+
+def test_light_rain_and_snow_are_blocked():
+    for cond in ("小雨", "阵雨", "小雪"):
+        v = check_weather({**GOOD_WEATHER, "condition": cond})
+        assert v.verdict == "forbidden", f"天气「{cond}」应触发禁飞"
+
+
+def test_missing_weather_never_produces_allowed_verdict_or_contradiction():
+    clear = [a for a in load_assets() if check_asset(a, 120.0).verdict == "allowed"][:2]
+    report = check_flight(clear, agl_m=120.0, weather=None)
+    assert report.verdict != "allowed"
+    joined = " ".join(report.recommendations)
+    assert "不得放飞" in joined
+    assert "可按计划放飞" not in joined

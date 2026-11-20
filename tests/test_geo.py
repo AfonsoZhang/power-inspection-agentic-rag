@@ -1,7 +1,13 @@
 """航线几何：距离公式与 2-opt 改良"""
 import pytest
 
-from src.mission.geo import haversine_km, nearest_neighbor_order, optimize_route, path_length_km
+from src.mission.geo import (
+    haversine_km,
+    nearest_neighbor_order,
+    optimize_route,
+    path_length_km,
+    two_opt,
+)
 
 
 def test_haversine_zero_distance():
@@ -37,3 +43,18 @@ def test_optimize_route_handles_empty_and_single():
     assert optimize_route([]) == ([], 0.0)
     order, dist = optimize_route([(36.0, 116.0)])
     assert order == [0] and dist == 0.0
+
+
+def test_two_opt_can_fix_misplaced_tail_node():
+    # 开放路径 [0, 2, 3, 1] 末端节点 1 错位，修复上界后应能翻转为 [0, 1, 2, 3]
+    points = [(36.00, 116.0), (36.01, 116.0), (36.02, 116.0), (36.03, 116.0)]
+    improved = two_opt(points, [0, 2, 3, 1])
+    assert path_length_km([points[i] for i in improved]) < path_length_km([points[i] for i in [0, 2, 3, 1]])
+    assert improved == [0, 1, 2, 3]
+
+
+def test_nearest_neighbor_respects_start_for_two_points_and_validates_bounds():
+    pts = [(36.0, 116.0), (36.1, 116.0)]
+    assert nearest_neighbor_order(pts, start=1) == [1, 0]
+    with pytest.raises(ValueError):
+        nearest_neighbor_order(pts, start=2)

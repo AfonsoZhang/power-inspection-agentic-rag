@@ -1,14 +1,15 @@
 """Streamlit Demo 前端
 
-八个 Tab：
+九个 Tab：
 1. 智能问答（Agent）    - Agentic RAG，LLM 自主调用工具
 2. 缺陷诊断（Agent）    - 上传图像，Agent 自主看图 + 检索 + 诊断（需配置多模态模型）
 3. LangGraph Agent      - 路由分流 + 质检反思的纠错式编排
 4. 低空作业台           - 复飞任务规划 + 飞行前合规校验（确定性，不调模型）
-5. 多智能体协作         - 规划员 → 合规闸门 → 诊断员 → 调度员
-6. 巡检报告             - 多条诊断聚合生成报告草稿
-7. 基础 RAG 对比        - 传统 RAG 流程对照
-8. 系统信息             - 配置 / 数据规模 / 工具清单
+5. 策略图仿真           - Graph-as-Policy 仿真与自学习（确定性，不调模型）
+6. 多智能体协作         - 规划员 → 合规闸门 → 诊断员 → 调度员
+7. 巡检报告             - 多条诊断聚合生成报告草稿
+8. 基础 RAG 对比        - 传统 RAG 流程对照
+9. 系统信息             - 配置 / 数据规模 / 工具清单
 """
 from __future__ import annotations
 
@@ -16,6 +17,7 @@ import json
 import sys
 import tempfile
 import time
+from contextlib import contextmanager
 from datetime import date
 from pathlib import Path
 
@@ -51,6 +53,8 @@ TOOL_ICONS = {
     "lookup_asset_history": ":clock3:",
     "plan_inspection_mission": ":round_pushpin:",
     "check_flight_clearance": ":vertical_traffic_light:",
+    "simulate_flight_policy": ":chart_with_upwards_trend:",
+    "optimize_flight_policy": ":sparkles:",
 }
 
 SAMPLE_QUESTIONS = [
@@ -72,13 +76,39 @@ def _line_names() -> list[str]:
     return sorted({a["line_name"] for a in _assets().values()})
 
 
-def _save_upload(file) -> Path:
+@st.cache_data(show_spinner=False)
+def _data_counts() -> dict[str, int]:
+    return {
+        "reg_chunks": len(load_regulation_chunks()),
+        "cases": len(load_defect_cases()),
+        "assets": len(load_assets()),
+        "history": len(load_inspection_history()),
+    }
+
+
+@st.cache_data(show_spinner=False)
+def _graph_mermaid() -> str:
+    from src.agent.graph import graph
+
+    return graph().get_graph().draw_mermaid()
+
+
+@contextmanager
+def _temp_upload(file):
+    """仅在执行按钮回调时把上传文件落盘，结束后立即清理，避免每次 rerun 泄漏临时文件。"""
+    if file is None:
+        yield None
+        return
     suffix = Path(file.name).suffix or ".jpg"
     tmp = tempfile.NamedTemporaryFile(delete=False, suffix=suffix, dir=tempfile.gettempdir())
-    tmp.write(file.getvalue())
-    tmp.flush()
-    tmp.close()
-    return Path(tmp.name)
+    path = Path(tmp.name)
+    try:
+        tmp.write(file.getvalue())
+        tmp.flush()
+        tmp.close()
+        yield path
+    finally:
+        path.unlink(missing_ok=True)
 
 
 def _image_uploader(key: str, label: str = "上传巡检图像（可选）"):
@@ -144,9 +174,9 @@ def tab_agent_qa():
         if uploaded:
             st.image(uploaded, caption="已上传图像", use_container_width=True)
 
-    img_path = str(_save_upload(uploaded)) if uploaded else None
     if st.button("Agent 推理", type="primary", disabled=not question.strip()):
-        _run_and_render(run_agent, question, img_path, "Agent 推理")
+        with _temp_upload(uploaded) as img_path:
+            _run_and_render(run_agent, question, str(img_path) if img_path else None, "Agent 推理")
 
 
 def tab_agent_diagnose():
@@ -169,19 +199,19 @@ def tab_agent_diagnose():
     extra = st.text_input("补充说明（可选）", placeholder="例如：这是 B 相绝缘子串的特写")
 
     if st.button("Agent 诊断", type="primary", disabled=uploaded is None):
-        img_path = _save_upload(uploaded)
         parts = ["请分析这张巡检图像中的缺陷，给出诊断结论和处置建议。"]
         if asset_id != "（不指定）":
             parts.append(f"资产编号: {asset_id}，请同时查询该资产的档案和历史记录。")
         if extra.strip():
             parts.append(f"补充信息: {extra}")
 
-        st.image(str(img_path), caption="巡检图像", width=420)
-        result = _run_and_render(run_agent, "\n".join(parts), str(img_path), "Agent 诊断")
+        st.image(uploaded, caption="巡检图像", width=420)
+        with _temp_upload(uploaded) as img_path:
+            result = _run_and_render(run_agent, "\n".join(parts), str(img_path), "Agent 诊断")
         if result:
             # 存进会话，供「巡检报告」Tab 聚合成报告草稿
             st.session_state.setdefault("diagnoses", []).append(DiagnosisResult(
-                image_path=str(img_path),
+                image_path=uploaded.name,
                 detection={},
                 asset_card=_assets().get(asset_id) if asset_id != "（不指定）" else None,
                 asset_history=[],
@@ -227,10 +257,8 @@ def tab_langgraph_qa():
     with st.expander(":spider_web: LangGraph 编排图", expanded=True):
         st.graphviz_chart(GRAPH_DOT, use_container_width=True)
         try:
-            from src.agent.graph import graph
-
             st.caption("以下为 LangGraph 从编译后的图导出的 Mermaid 源（证明上图来自 StateGraph 本身）：")
-            st.code(graph().get_graph().draw_mermaid(), language="text")
+            st.code(_graph_mermaid(), language="text")
         except Exception as e:  # 版本差异时降级，不影响问答
             st.caption(f"Mermaid 源导出不可用：{e}")
 
@@ -246,22 +274,35 @@ def tab_langgraph_qa():
         if uploaded:
             st.image(uploaded, caption="已上传图像", use_container_width=True)
 
-    img_path = str(_save_upload(uploaded)) if uploaded else None
     if st.button("LangGraph 推理", type="primary", disabled=not question.strip(), key="lg_qa_btn"):
-        _run_and_render(run_graph_agent, question, img_path, "LangGraph 编排")
+        with _temp_upload(uploaded) as img_path:
+            _run_and_render(
+                run_graph_agent,
+                question,
+                str(img_path) if img_path else None,
+                "LangGraph 编排",
+            )
 
 
 def _weather_inputs(key_prefix: str) -> dict:
-    c1, c2, c3, c4 = st.columns(4)
+    c1, c2, c3, c4, c5 = st.columns(5)
     with c1:
         condition = st.selectbox("天气现象", ["晴", "多云", "阴", "小雨", "雷暴", "雾"], key=f"{key_prefix}_cond")
     with c2:
         wind = st.number_input("平均风速 m/s", 0.0, 30.0, 5.0, 0.5, key=f"{key_prefix}_wind")
     with c3:
-        vis = st.number_input("能见度 km", 0.0, 30.0, 10.0, 0.5, key=f"{key_prefix}_vis")
+        gust = st.number_input("阵风 m/s", 0.0, 40.0, 7.0, 0.5, key=f"{key_prefix}_gust")
     with c4:
+        vis = st.number_input("能见度 km", 0.0, 30.0, 10.0, 0.5, key=f"{key_prefix}_vis")
+    with c5:
         temp = st.number_input("气温 ℃", -30.0, 45.0, 15.0, 1.0, key=f"{key_prefix}_temp")
-    return {"condition": condition, "wind_mps": wind, "visibility_km": vis, "temperature_c": temp}
+    return {
+        "condition": condition,
+        "wind_mps": wind,
+        "gust_mps": gust,
+        "visibility_km": vis,
+        "temperature_c": temp,
+    }
 
 
 def tab_mission():
@@ -282,7 +323,11 @@ def tab_mission():
     weather = _weather_inputs("mission")
 
     if st.button("生成任务计划并校验", type="primary"):
-        plan = plan_mission(ref.isoformat(), None if line == "全部线路" else line)
+        try:
+            plan = plan_mission(ref.isoformat(), None if line == "全部线路" else line)
+        except Exception as e:
+            st.error(f"任务规划失败: {e}")
+            return
         left, right = st.columns(2)
         with left:
             st.subheader("① 复飞任务规划")
@@ -297,7 +342,11 @@ def tab_mission():
             if not ids:
                 st.info("无待飞塔位，跳过合规校验。")
             else:
-                report = check_flight(ids, agl_m=agl, weather=weather)
+                try:
+                    report = check_flight(ids, agl_m=agl, weather=weather)
+                except Exception as e:
+                    st.error(f"合规校验失败: {e}")
+                    return
                 badge = {"allowed": ":white_check_mark: 放行",
                          "restricted": ":warning: 有条件放行",
                          "forbidden": ":no_entry: 禁止起飞"}[report.verdict]
@@ -314,7 +363,8 @@ def tab_policy():
     )
 
     policy = active_policy()
-    is_learned = policy.name != default_policy().name
+    default_trials = int((load_config().get("policy") or {}).get("simulation_trials", 30))
+    is_learned = policy.signature() != default_policy().signature()
     st.markdown(f"**当前在用的图**（{'自学习产物' if is_learned else '基线'}）：`{policy.signature()}`")
     if policy.notes:
         st.caption(policy.notes)
@@ -325,7 +375,7 @@ def tab_policy():
     with c2:
         ref = st.date_input("参考日期", value=date(2025, 10, 1), key="policy_date")
     with c3:
-        trials = st.number_input("蒙特卡洛次数", 5, 200, 30, 5, key="policy_trials")
+        trials = st.number_input("蒙特卡洛次数", 5, 200, default_trials, 5, key="policy_trials")
 
     weather = _weather_inputs("policy")
     line_arg = None if line == "全部线路" else line
@@ -337,23 +387,38 @@ def tab_policy():
         run_search = st.button("搜索更优的图", key="policy_search")
 
     if run_sim:
-        report = simulate(policy, ref.isoformat(), line_arg, weather, trials=int(trials))
-        m = st.columns(4)
-        m[0].metric("完成率", f"{report.coverage:.1%}")
-        m[1].metric("架次中断率", f"{report.sortie_abort_rate:.1%}")
-        m[2].metric("备降/迫降率", f"{report.incident_rate:.1%}")
-        m[3].metric("吞吐 基/飞行小时", f"{report.towers_per_hour:.2f}")
-        st.markdown(format_sim(report))
+        try:
+            report = simulate(policy, ref.isoformat(), line_arg, weather, trials=int(trials))
+        except Exception as e:
+            st.error(f"策略仿真失败: {e}")
+        else:
+            m = st.columns(4)
+            m[0].metric("完成率", f"{report.coverage:.1%}")
+            m[1].metric("架次中断率", f"{report.sortie_abort_rate:.1%}")
+            m[2].metric("备降/迫降率", f"{report.incident_rate:.1%}")
+            m[3].metric("吞吐 基/飞行小时", f"{report.towers_per_hour:.2f}")
+            st.markdown(format_sim(report))
 
     if run_search:
         with st.spinner("在仿真里试跑候选图……"):
-            result = search(ref.isoformat(), line_arg, weather, trials=int(trials))
-        st.markdown(format_learning(result))
+            try:
+                result = search(ref.isoformat(), line_arg, weather, trials=int(trials))
+            except Exception as e:
+                st.error(f"策略搜索失败: {e}")
+            else:
+                st.session_state["policy_search_md"] = format_learning(result)
+                st.session_state["policy_search_json"] = json.dumps(
+                    result.best_policy.to_dict(), ensure_ascii=False, indent=2
+                )
+
+    if st.session_state.get("policy_search_md"):
+        st.markdown(st.session_state["policy_search_md"])
         st.download_button(
             "下载最优图 JSON（可直接放到 data/policies/learned_policy.json）",
-            data=json.dumps(result.best_policy.to_dict(), ensure_ascii=False, indent=2),
+            data=st.session_state["policy_search_json"],
             file_name="learned_policy.json",
             mime="application/json",
+            key="policy_download_btn",
         )
 
 
@@ -422,9 +487,18 @@ def tab_report():
             except Exception as e:
                 st.error(f"报告生成失败: {e}")
                 return
-        st.markdown(report_md)
-        st.download_button("下载 Markdown", data=report_md.encode("utf-8"),
-                           file_name=f"{ins_id}.md", mime="text/markdown")
+        st.session_state["last_report_md"] = report_md
+        st.session_state["last_report_id"] = ins_id
+
+    if st.session_state.get("last_report_md"):
+        st.markdown(st.session_state["last_report_md"])
+        st.download_button(
+            "下载 Markdown",
+            data=st.session_state["last_report_md"].encode("utf-8"),
+            file_name=f"{st.session_state.get('last_report_id', ins_id)}.md",
+            mime="text/markdown",
+            key="report_download_btn",
+        )
 
 
 def tab_basic_qa():
@@ -470,11 +544,12 @@ def tab_system():
         st.subheader("Agent 工具")
         st.json(TOOL_NAMES)
     with col2:
+        counts = _data_counts()
         st.subheader("数据规模")
-        st.metric("规程 chunk 数", len(load_regulation_chunks()))
-        st.metric("历史缺陷案例", len(load_defect_cases()))
-        st.metric("资产档案（杆塔）", len(load_assets()))
-        st.metric("巡检历史", len(load_inspection_history()))
+        st.metric("规程 chunk 数", counts["reg_chunks"])
+        st.metric("历史缺陷案例", counts["cases"])
+        st.metric("资产档案（杆塔）", counts["assets"])
+        st.metric("巡检历史", counts["history"])
         st.subheader("低空作业参数")
         st.json(cfg["mission"])
 

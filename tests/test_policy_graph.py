@@ -167,3 +167,22 @@ def test_two_route_skills_visit_the_same_towers():
     ids_a = {t.asset_id for t in a.tasks} | {t.asset_id for t in a.deferred}
     ids_b = {t.asset_id for t in b.tasks} | {t.asset_id for t in b.deferred}
     assert ids_a == ids_b
+
+
+def test_forbidden_or_unknown_weather_grounds_all_towers_in_policy_execution():
+    for w in ({**GOOD_WEATHER, "condition": "雷暴"}, {**GOOD_WEATHER, "wind_mps": 12.0}, None):
+        got = execute(default_policy(), REF, None, w)
+        assert got.sorties == []
+        assert got.tasks == []
+        assert len(got.dropped) > 0
+
+
+def test_validate_rejects_duplicate_edges_and_dual_route_skills():
+    p_dup = default_policy()
+    p_dup.edges = list(p_dup.edges) + [p_dup.edges[0]]
+    assert any("重复的边" in e for e in p_dup.validate())
+
+    p_both = default_policy()
+    p_both.nodes = list(p_both.nodes) + [Node("r2", "order_route_nn")]
+    p_both.edges = list(p_both.edges) + [("c1", "r2")]
+    assert any("二选一" in e for e in p_both.validate())

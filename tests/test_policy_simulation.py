@@ -62,8 +62,10 @@ def test_rates_stay_within_zero_and_one(rate):
 
 def test_stronger_wind_never_helps():
     calm = simulate(default_policy(), REF, None, {**W, "wind_mps": 2.0}, trials=12)
+    breezy = simulate(default_policy(), REF, None, {**W, "wind_mps": 8.5}, trials=12)
     gale = simulate(default_policy(), REF, None, {**W, "wind_mps": 11.0}, trials=12)
-    assert gale.mean_completed <= calm.mean_completed
+    assert breezy.mean_completed <= calm.mean_completed
+    assert gale.mean_completed == 0.0 and gale.scheduled_towers == 0
 
 
 def test_bigger_return_margin_never_increases_incidents():
@@ -99,8 +101,10 @@ def _report(**kw) -> SimReport:
 
 def test_any_incident_loses_to_a_clean_policy_however_good_its_numbers():
     unsafe = _report(coverage=0.99, success_rate=1.0, towers_per_hour=99.0, incident_rate=0.01)
+    tiny_unsafe = _report(coverage=0.99, success_rate=1.0, towers_per_hour=99.0, incident_rate=0.0001)
     safe = _report(coverage=0.10, success_rate=0.1, towers_per_hour=1.0, incident_rate=0.0)
     assert safe.rank_key() > unsafe.rank_key()
+    assert safe.rank_key() > tiny_unsafe.rank_key()
 
 
 def test_shrinking_the_workload_cannot_buy_a_better_rank():
