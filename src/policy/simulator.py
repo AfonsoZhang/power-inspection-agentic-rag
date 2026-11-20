@@ -83,17 +83,19 @@ class SimReport:
     notes: list[str] = field(default_factory=list)
 
     def rank_key(self) -> tuple:
-        """排序口径：安全 → 完成比例 → 不中断率 → 吞吐，字典序比较。
+        """排序口径：零安全事件 → 低事故率 → 完成比例 → 全天不中断率 → 单架次不中断率 → 吞吐。
 
-        安全放第一位且不可交换：只要仿真里出现过备降/迫降，这张图就排在所有零事件的图之后，
-        无论它的吞吐多好看。
-        coverage 放第二位是为了堵住"少排点塔位就能刷满成功率"这条捷径——
+        安全放第一位且不可交换：只要仿真里出现过备降/迫降（即使 < 0.0005），这张图就排在
+        所有零事件的图之后，无论它的吞吐多好看。
+        coverage 放次位是为了堵住"少排点塔位就能刷满成功率"这条捷径——
         缩小作业面确实能把 success_rate 顶到 1.0，但 coverage 会同步下跌。
         """
         return (
-            round(1.0 - self.incident_rate, 3),
+            self.incident_rate == 0.0,
+            -self.incident_rate,
             round(self.coverage, 3),
             round(self.success_rate, 3),
+            round(1.0 - self.sortie_abort_rate, 3),
             round(self.towers_per_hour, 2),
         )
 
@@ -107,12 +109,18 @@ def simulate(
     line_name: str | None = None,
     weather: dict | None = None,
     *,
-    trials: int = 30,
-    seed: int = 20260908,
+    trials: int | None = None,
+    seed: int | None = None,
+    reference_due: int | None = None,
 ) -> SimReport:
     """把一张策略图在扰动下跑 trials 遍，返回聚合指标。纯计算，不需要任何 API Key。"""
+    full_cfg = load_config()
+    policy_cfg = full_cfg.get("policy") or {}
+    trials = int(policy_cfg.get("simulation_trials", 30) if trials is None else trials)
+    seed = int(policy_cfg.get("random_seed", 20260908) if seed is None else seed)
+
     plan = execute(policy, reference_date, line_name, weather)
-    cfg = load_config()["mission"]
+    cfg = full_cfg["mission"]
     fly = policy.node_by_skill("fly_sorties")
     rth_margin = fly.param("rth_margin_min") if fly else 0.0
     split = policy.node_by_skill("split_sorties")
@@ -167,6 +175,8 @@ def simulate(
     if plan.deferred:
         notes.append(f"{len(plan.deferred)} 基塔位超出单日架次能力，顺延至次日")
 
+    denom = reference_due if reference_due is not None else due
+    coverage = min(1.0, mean_completed / denom) if denom else 0.0
     return SimReport(
         policy_name=policy.name,
         trials=trials,
@@ -174,7 +184,7 @@ def simulate(
         scheduled_towers=scheduled,
         dropped_towers=len(plan.dropped),
         deferred_towers=len(plan.deferred),
-        coverage=(mean_completed / due) if due else 0.0,
+        coverage=coverage,
         success_rate=(clean_trials / trials) if trials else 0.0,
         sortie_abort_rate=(aborted_sorties / total_sorties) if total_sorties else 0.0,
         mean_completed=mean_completed,

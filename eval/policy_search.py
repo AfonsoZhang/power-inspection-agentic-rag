@@ -44,6 +44,13 @@ def main() -> None:
     args = ap.parse_args()
 
     report = search(args.date, args.line, BASELINE_WEATHER, trials=args.trials, seed=args.seed)
+    report.best_policy.notes = (
+        f"由 eval/policy_search.py 在仿真中搜出（{report.evaluated} 张候选图 × "
+        f"{report.trials} 次蒙特卡洛，seed={args.seed}，标准气象 5 m/s）。"
+        f"相对基线：coverage {report.baseline.coverage:.1%} → {report.best.coverage:.1%}，"
+        f"单架次中断率 {report.baseline.sortie_abort_rate:.1%} → {report.best.sortie_abort_rate:.1%}，"
+        f"备降率 {report.baseline.incident_rate:.1%} → {report.best.incident_rate:.1%}。"
+    )
     print(format_learning(report))
 
     out = ROOT / "eval" / "results" / "policy_search.json"
@@ -53,12 +60,6 @@ def main() -> None:
     learned = ROOT / "data" / "policies" / "learned_policy.json"
     learned.parent.mkdir(parents=True, exist_ok=True)
     policy = report.best_policy.to_dict()
-    policy["notes"] = (
-        f"由 eval/policy_search.py 在仿真中搜出（{report.evaluated} 张候选图 × "
-        f"{report.trials} 次蒙特卡洛，seed={args.seed}，标准气象 5 m/s）。"
-        f"相对基线：coverage {report.baseline.coverage:.1%} → {report.best.coverage:.1%}，"
-        f"备降率 {report.baseline.incident_rate:.1%} → {report.best.incident_rate:.1%}。"
-    )
     learned.write_text(json.dumps(policy, ensure_ascii=False, indent=2), encoding="utf-8")
 
     print(f"\n结果已写入 {out.relative_to(ROOT)}")

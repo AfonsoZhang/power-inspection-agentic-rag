@@ -26,29 +26,29 @@
     ]
   },
   "best": {
-    "policy_name": "2opt|res0|cap3|rth3|la0",
+    "policy_name": "2opt|res10|cap3|rth3|la7",
     "trials": 30,
-    "due_towers": 34,
-    "scheduled_towers": 21,
+    "due_towers": 35,
+    "scheduled_towers": 18,
     "dropped_towers": 5,
-    "deferred_towers": 13,
-    "coverage": 0.446078431372549,
+    "deferred_towers": 17,
+    "coverage": 0.44705882352941173,
     "success_rate": 0.0,
-    "sortie_abort_rate": 0.7041666666666667,
-    "mean_completed": 15.166666666666666,
-    "towers_per_hour": 6.306037219057586,
-    "p95_sortie_minutes": 20.779301671545536,
-    "mean_battery_margin_min": 8.981778111403507,
+    "sortie_abort_rate": 0.3416666666666667,
+    "mean_completed": 15.2,
+    "towers_per_hour": 6.384276608732244,
+    "p95_sortie_minutes": 20.32594080355684,
+    "mean_battery_margin_min": 9.163678627640598,
     "incident_rate": 0.0,
-    "signature": "sense_assets → sense_weather → collect_due_towers(lookahead_days=0) → screen_airspace → order_route_2opt → split_sorties(battery_reserve_pct=0,max_towers_per_sortie=3) → fly_sorties(rth_margin_min=3)",
+    "signature": "sense_assets → sense_weather → collect_due_towers(lookahead_days=7) → screen_airspace → order_route_2opt → split_sorties(battery_reserve_pct=10,max_towers_per_sortie=3) → fly_sorties(rth_margin_min=3)",
     "notes": [
       "5 基塔位被空域/气象筛查剔除，未计入应飞分母",
-      "13 基塔位超出单日架次能力，顺延至次日"
+      "17 基塔位超出单日架次能力，顺延至次日"
     ]
   },
   "best_policy": {
-    "name": "2opt|res0|cap3|rth3|la0",
-    "notes": "与 mission.plan_mission 行为一致的基线：全高度作业、零额外余量、2-opt 航线",
+    "name": "2opt|res10|cap3|rth3|la7",
+    "notes": "由 eval/policy_search.py 在仿真中搜出（240 张候选图 × 30 次蒙特卡洛，seed=20260908，标准气象 5 m/s）。相对基线：coverage 43.5% → 44.7%，单架次中断率 62.5% → 34.2%，备降率 0.4% → 0.0%。",
     "nodes": [
       {
         "id": "p1",
@@ -64,7 +64,7 @@
         "id": "t1",
         "skill": "collect_due_towers",
         "params": {
-          "lookahead_days": 0.0
+          "lookahead_days": 7.0
         }
       },
       {
@@ -81,7 +81,7 @@
         "id": "s1",
         "skill": "split_sorties",
         "params": {
-          "battery_reserve_pct": 0.0,
+          "battery_reserve_pct": 10.0,
           "max_towers_per_sortie": 3.0
         }
       },
@@ -122,6 +122,27 @@
   },
   "top": [
     {
+      "policy_name": "2opt|res10|cap3|rth3|la7",
+      "trials": 30,
+      "due_towers": 35,
+      "scheduled_towers": 18,
+      "dropped_towers": 5,
+      "deferred_towers": 17,
+      "coverage": 0.44705882352941173,
+      "success_rate": 0.0,
+      "sortie_abort_rate": 0.3416666666666667,
+      "mean_completed": 15.2,
+      "towers_per_hour": 6.384276608732244,
+      "p95_sortie_minutes": 20.32594080355684,
+      "mean_battery_margin_min": 9.163678627640598,
+      "incident_rate": 0.0,
+      "signature": "sense_assets → sense_weather → collect_due_towers(lookahead_days=7) → screen_airspace → order_route_2opt → split_sorties(battery_reserve_pct=10,max_towers_per_sortie=3) → fly_sorties(rth_margin_min=3)",
+      "notes": [
+        "5 基塔位被空域/气象筛查剔除，未计入应飞分母",
+        "17 基塔位超出单日架次能力，顺延至次日"
+      ]
+    },
+    {
       "policy_name": "2opt|res0|cap3|rth3|la0",
       "trials": 30,
       "due_towers": 34,
@@ -143,34 +164,13 @@
       ]
     },
     {
-      "policy_name": "2opt|res10|cap3|rth3|la7",
-      "trials": 30,
-      "due_towers": 35,
-      "scheduled_towers": 18,
-      "dropped_towers": 5,
-      "deferred_towers": 17,
-      "coverage": 0.4342857142857143,
-      "success_rate": 0.0,
-      "sortie_abort_rate": 0.3416666666666667,
-      "mean_completed": 15.2,
-      "towers_per_hour": 6.384276608732244,
-      "p95_sortie_minutes": 20.32594080355684,
-      "mean_battery_margin_min": 9.163678627640598,
-      "incident_rate": 0.0,
-      "signature": "sense_assets → sense_weather → collect_due_towers(lookahead_days=7) → screen_airspace → order_route_2opt → split_sorties(battery_reserve_pct=10,max_towers_per_sortie=3) → fly_sorties(rth_margin_min=3)",
-      "notes": [
-        "5 基塔位被空域/气象筛查剔除，未计入应飞分母",
-        "17 基塔位超出单日架次能力，顺延至次日"
-      ]
-    },
-    {
       "policy_name": "2opt|res10|cap4|rth3|la7",
       "trials": 30,
       "due_towers": 35,
       "scheduled_towers": 18,
       "dropped_towers": 5,
       "deferred_towers": 17,
-      "coverage": 0.40761904761904766,
+      "coverage": 0.4196078431372549,
       "success_rate": 0.0,
       "sortie_abort_rate": 0.4041666666666667,
       "mean_completed": 14.266666666666667,
@@ -191,7 +191,7 @@
       "scheduled_towers": 18,
       "dropped_towers": 5,
       "deferred_towers": 17,
-      "coverage": 0.40761904761904766,
+      "coverage": 0.4196078431372549,
       "success_rate": 0.0,
       "sortie_abort_rate": 0.4041666666666667,
       "mean_completed": 14.266666666666667,
@@ -212,7 +212,7 @@
       "scheduled_towers": 18,
       "dropped_towers": 5,
       "deferred_towers": 17,
-      "coverage": 0.40761904761904766,
+      "coverage": 0.4196078431372549,
       "success_rate": 0.0,
       "sortie_abort_rate": 0.4041666666666667,
       "mean_completed": 14.266666666666667,
@@ -235,7 +235,7 @@
     "scheduled_towers": 21,
     "dropped_towers": 5,
     "deferred_towers": 14,
-    "coverage": 0.5152380952380953,
+    "coverage": 0.5303921568627451,
     "success_rate": 0.0,
     "sortie_abort_rate": 0.36666666666666664,
     "mean_completed": 18.033333333333335,

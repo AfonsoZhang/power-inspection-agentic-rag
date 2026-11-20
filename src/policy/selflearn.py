@@ -23,6 +23,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from itertools import product
 
+from ..config import load_config
 from .policy_graph import MissionPolicy, default_policy
 from .simulator import SimReport, simulate
 
@@ -95,22 +96,30 @@ def search(
     line_name: str | None = None,
     weather: dict | None = None,
     *,
-    trials: int = 24,
-    seed: int = 20260908,
+    trials: int | None = None,
+    seed: int | None = None,
     grid: dict | None = None,
     top_k: int = 5,
 ) -> LearningReport:
     """在仿真里评估全部候选图，返回基线 vs 最优的对照。"""
+    policy_cfg = load_config().get("policy") or {}
+    trials = int(policy_cfg.get("simulation_trials", 30) if trials is None else trials)
+    seed = int(policy_cfg.get("random_seed", 20260908) if seed is None else seed)
+
     base = default_policy()
     baseline = simulate(base, reference_date, line_name, weather, trials=trials, seed=seed)
+    ref_due = baseline.due_towers
 
     scored: list[SimReport] = []
     best_policy = base
     best_report = baseline
     for policy in variants(base, grid):
-        # 所有变体共用同一 seed：同一 trial、同一基塔拿到同一组扰动（公共随机数），
-        # 图之间的差异才不会被随机噪声淹没。
-        report = simulate(policy, reference_date, line_name, weather, trials=trials, seed=seed)
+        # 所有变体共用同一 seed（公共随机数）与同一当期应飞基准分母 ref_due，
+        # 避免 lookahead_days 拉大分母导致提前纳入反而压低 coverage。
+        report = simulate(
+            policy, reference_date, line_name, weather,
+            trials=trials, seed=seed, reference_due=ref_due,
+        )
         scored.append(report)
         if report.rank_key() > best_report.rank_key():
             best_report, best_policy = report, policy
@@ -153,11 +162,17 @@ def format_learning(report: LearningReport) -> str:
 
     u = report.unsafe_best
     if u is not None:
+        if u.coverage > x.coverage + 1e-9:
+            cmp_text = f"（高于最优图的 {x.coverage:.1%}）"
+        elif u.coverage < x.coverage - 1e-9:
+            cmp_text = f"（低于最优图的 {x.coverage:.1%}）"
+        else:
+            cmp_text = f"（与最优图的 {x.coverage:.1%} 持平）"
         lines += [
             "",
             f"### 安全判据否决了 {report.unsafe_rejected} 张图",
             f"其中完成率最高的是 `{u.policy_name}`：coverage {u.coverage:.1%}"
-            f"（高于最优图的 {x.coverage:.1%}），但备降/迫降率 {u.incident_rate:.1%}。",
+            f"{cmp_text}，但备降/迫降率 {u.incident_rate:.1%}。",
             "这正是把安全放在排序第一位的意义——只按吞吐挑图会挑中它。",
         ]
     if report.top:

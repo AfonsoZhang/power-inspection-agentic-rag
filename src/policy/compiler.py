@@ -92,10 +92,10 @@ def compile_policy(
         result.raw_responses.append(text)
         try:
             policy = MissionPolicy.from_dict(extract_json(text))
-        except (ValueError, KeyError, TypeError) as e:
+            errors = policy.validate()
+        except (ValueError, KeyError, TypeError, IndexError, AttributeError) as e:
             errors = [f"输出不是可解析的策略图 JSON：{e}"]
         else:
-            errors = policy.validate()
             if not errors:
                 result.policy = policy
                 return result

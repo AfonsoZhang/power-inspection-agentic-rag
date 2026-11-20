@@ -16,7 +16,6 @@ from __future__ import annotations
 
 import json
 from dataclasses import asdict, dataclass, field
-from datetime import datetime, timedelta
 
 from ..config import load_config
 from ..ingestion.text_loader import load_assets
@@ -81,11 +80,20 @@ class MissionPolicy:
                         f"节点 {n.id} 的 {pname}={pvalue} 越出取值域 [{pspec.low}, {pspec.high}]"
                     )
 
+        seen_edges: set[tuple[str, str]] = set()
         for src, dst in self.edges:
             if src not in index:
                 errors.append(f"边 {src}->{dst} 的起点不存在")
             if dst not in index:
                 errors.append(f"边 {src}->{dst} 的终点不存在")
+            if (src, dst) in seen_edges:
+                errors.append(f"存在重复的边 {src}->{dst}")
+            seen_edges.add((src, dst))
+
+        route_skills = {n.skill for n in self.nodes if n.skill in ("order_route_nn", "order_route_2opt")}
+        if len(route_skills) > 1:
+            errors.append("order_route_nn 与 order_route_2opt 只能二选一，不可同时存在")
+
         if errors:
             return errors  # 结构都不完整，后面的类型/环检查没有意义
 
@@ -184,11 +192,30 @@ class MissionPolicy:
 
     @classmethod
     def from_dict(cls, data: dict) -> MissionPolicy:
+        if not isinstance(data, dict):
+            raise ValueError("策略图根对象必须是 JSON 对象")
+        raw_nodes = data.get("nodes")
+        raw_edges = data.get("edges", [])
+        if not isinstance(raw_nodes, list) or not isinstance(raw_edges, list):
+            raise ValueError("策略图 nodes 与 edges 必须为数组")
+        nodes: list[Node] = []
+        for n in raw_nodes:
+            if not isinstance(n, dict) or "id" not in n or "skill" not in n:
+                raise ValueError(f"非法节点定义：{n!r}")
+            params = n.get("params") or {}
+            if not isinstance(params, dict):
+                raise ValueError(f"节点 {n['id']} 的 params 必须是对象")
+            nodes.append(Node(str(n["id"]), str(n["skill"]), dict(params)))
+        edges: list[tuple[str, str]] = []
+        for e in raw_edges:
+            if not isinstance(e, (list, tuple)) or len(e) != 2:
+                raise ValueError(f"非法边定义（须为二元组）：{e!r}")
+            edges.append((str(e[0]), str(e[1])))
         return cls(
-            name=data.get("name", "unnamed"),
-            nodes=[Node(n["id"], n["skill"], dict(n.get("params") or {})) for n in data["nodes"]],
-            edges=[(e[0], e[1]) for e in data.get("edges", [])],
-            notes=data.get("notes", ""),
+            name=str(data.get("name", "unnamed")),
+            nodes=nodes,
+            edges=edges,
+            notes=str(data.get("notes", "")),
         )
 
     def with_params(self, name: str, **overrides: dict[str, float]) -> MissionPolicy:
@@ -241,7 +268,7 @@ def active_policy() -> MissionPolicy:
         policy = MissionPolicy.from_dict(json.loads(path.read_text(encoding="utf-8")))
         policy.check()
         return policy
-    except (OSError, ValueError, KeyError, PolicyError):
+    except (OSError, ValueError, KeyError, TypeError, IndexError, AttributeError, PolicyError):
         return default_policy()
 
 
@@ -298,18 +325,22 @@ def execute(
             state["weather"] = weather
 
         elif kind == "collect_due_towers":
-            horizon = (
-                datetime.strptime(reference_date, "%Y-%m-%d").date()
-                + timedelta(days=int(node.param("lookahead_days")))
-            ).isoformat()
-            state["tasks"] = collect_tasks(horizon, line_name)
+            state["tasks"] = collect_tasks(
+                reference_date,
+                line_name,
+                lookahead_days=int(node.param("lookahead_days")),
+            )
 
         elif kind == "screen_airspace":
             tasks: list[MissionTask] = state.get("tasks") or []
             agl = node.param("agl_m")
             report = check_flight([t.asset_id for t in tasks], agl_m=agl,
                                   weather=state.get("weather")) if tasks else None
-            blocked = {a.asset_id for a in report.assets if a.verdict == "forbidden"} if report else set()
+            if report and report.weather.verdict in ("forbidden", "unknown"):
+                # 气象禁飞或缺失实况（fail-closed）：全员停飞，不进入排班
+                blocked = {t.asset_id for t in tasks}
+            else:
+                blocked = {a.asset_id for a in report.assets if a.verdict == "forbidden"} if report else set()
             state["clearance"] = report
             state["dropped"] = sorted(blocked)
             state["cleared"] = [t for t in tasks if t.asset_id not in blocked]
@@ -351,8 +382,9 @@ def execute(
 
 def _order_within_priority(tasks: list[MissionTask], *, use_two_opt: bool) -> list[MissionTask]:
     """航线优化只在同优先级组内做——时效是硬约束，省航程是软目标。"""
+    extra = tuple(dict.fromkeys(t.priority for t in tasks if t.priority not in PRIORITY_ORDER))
     ordered: list[MissionTask] = []
-    for priority in PRIORITY_ORDER:
+    for priority in (*PRIORITY_ORDER, *extra):
         group = [t for t in tasks if t.priority == priority]
         if not group:
             continue

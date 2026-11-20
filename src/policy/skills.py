@@ -43,8 +43,14 @@ class ParamSpec:
     def clamp(self, value: float) -> float:
         return max(self.low, min(self.high, float(value)))
 
-    def contains(self, value: float) -> bool:
-        return self.low - 1e-9 <= float(value) <= self.high + 1e-9
+    def contains(self, value: object) -> bool:
+        if isinstance(value, bool):
+            return False
+        try:
+            num = float(value)  # type: ignore[arg-type]
+        except (TypeError, ValueError):
+            return False
+        return self.low - 1e-9 <= num <= self.high + 1e-9
 
 
 @dataclass(frozen=True)
