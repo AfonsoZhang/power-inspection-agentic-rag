@@ -12,11 +12,14 @@ from collections.abc import Iterable
 from functools import lru_cache
 from pathlib import Path
 
-from tenacity import retry, stop_after_attempt, wait_exponential
+from tenacity import retry, retry_if_not_exception_type, stop_after_attempt, wait_exponential
 
 from ..config import llm_spec, load_config, vlm_spec
 from . import providers
 from .llm_types import LLMResponse, ToolDefinition, user_message
+
+# 配置缺失 / 入参错误 / 文件不存在无需重试，直接抛出
+_NON_RETRYABLE = (ValueError, TypeError, KeyError, RuntimeError, FileNotFoundError)
 
 
 @lru_cache(maxsize=1)
@@ -36,7 +39,12 @@ def embed_text(text: str) -> list[float]:
     return embed_texts([text])[0]
 
 
-@retry(stop=stop_after_attempt(2), wait=wait_exponential(min=1, max=6))
+@retry(
+    stop=stop_after_attempt(2),
+    wait=wait_exponential(min=1, max=6),
+    retry=retry_if_not_exception_type(_NON_RETRYABLE),
+    reraise=True,
+)
 def complete(
     messages: list[dict],
     *,

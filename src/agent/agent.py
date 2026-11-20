@@ -28,6 +28,8 @@ AGENT_SYSTEM = """你是一个电力（无人机）巡检领域的智能助手�
 作业类（结果为确定性计算，直接采信，不要自行改算）——
 - plan_inspection_mission: 生成复飞任务计划与架次编排
 - check_flight_clearance: 起飞前空域/气象/安全距离合规校验
+- simulate_flight_policy: 对当前策略图做蒙特卡洛作业仿真（评估完成率、中断率与备降风险）
+- optimize_flight_policy: 在仿真中搜索更优的作业策略图并对比基线
 
 工作流程：
 1. 分析用户问题，判断需要哪些信息
@@ -50,6 +52,7 @@ class AgentStep:
     content: str
     tool_name: str | None = None
     tool_input: dict | None = None
+    raw_content: str | None = None
 
 
 @dataclass
@@ -88,7 +91,12 @@ def run_tool_calls(resp) -> tuple[list[AgentStep], list[dict]]:
             tool_name=call.name, tool_input=call.arguments,
         ))
         result = execute_tool(call.name, call.arguments)
-        steps.append(AgentStep(step_type="tool_result", content=truncate(result), tool_name=call.name))
+        steps.append(AgentStep(
+            step_type="tool_result",
+            content=truncate(result),
+            tool_name=call.name,
+            raw_content=result,
+        ))
         messages.append(tool_result_message(call, result))
     return steps, messages
 
@@ -118,7 +126,7 @@ def run_agent(question: str, image_path: str | None = None) -> AgentResult:
             system=system,
             tools=TOOL_DEFINITIONS if use_tools else None,
             temperature=temperature,
-            max_tokens=4096,
+            max_tokens=int(cfg["agent"].get("max_tokens", 4096)),
             multimodal=bool(image_path),
         )
         messages.append(assistant_message(resp))

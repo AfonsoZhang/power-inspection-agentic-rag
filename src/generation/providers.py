@@ -239,18 +239,28 @@ _CLIENT_CACHE: dict[tuple, Any] = {}
 
 
 def _client(spec: ProviderSpec):
-    key = (spec.kind, spec.base_url, spec.api_key, spec.timeout)
+    key = (spec.kind, spec.base_url, spec.api_key, spec.timeout, spec.max_retries)
     if key in _CLIENT_CACHE:
         return _CLIENT_CACHE[key]
 
     if spec.kind == "anthropic":
         from anthropic import Anthropic
 
-        client = Anthropic(api_key=spec.api_key, base_url=spec.base_url, timeout=spec.timeout)
+        client = Anthropic(
+            api_key=spec.api_key,
+            base_url=spec.base_url,
+            timeout=spec.timeout,
+            max_retries=spec.max_retries,
+        )
     else:
         from openai import OpenAI
 
-        client = OpenAI(api_key=spec.api_key, base_url=spec.base_url, timeout=spec.timeout)
+        client = OpenAI(
+            api_key=spec.api_key,
+            base_url=spec.base_url,
+            timeout=spec.timeout,
+            max_retries=spec.max_retries,
+        )
 
     _CLIENT_CACHE[key] = client
     return client

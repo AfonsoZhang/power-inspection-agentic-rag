@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import json
 import operator
+import re
 from datetime import date
 from typing import Annotated, TypedDict
 
@@ -85,7 +86,8 @@ class AgentState(TypedDict):
     prefetch_calls: list                              # router 定下、由 direct_lookup 执行的工具调用
     messages: Annotated[list, operator.add]           # 中立消息数组
     steps: Annotated[list[AgentStep], operator.add]   # 思考链（供前端展示）
-    turn: int                                         # 已完成的 agent 轮次
+    turn: int                                         # 累计已完成的 agent 轮次
+    attempt_turn: int                                 # 当前尝试内已完成的轮次（反思后重置）
     reflections: int                                  # 已发生的反思重试次数
     pending_tool_calls: list                          # 最近一轮待执行的工具调用
     answer: str
@@ -146,12 +148,14 @@ def _plan_prefetch(question: str, intent: str) -> tuple[str, str, list[tuple[str
     if intent == "plan_mission":
         line = extract_line_name(question)
         if line:
+            m_date = re.search(r"\b(20\d{2}-\d{2}-\d{2})\b", question)
+            ref_date = m_date.group(1) if m_date else date.today().isoformat()
             return (
                 f"意图=任务规划（{line}）→ 确定性快路径（直接生成架次计划）",
                 "任务计划已在系统提示中给出，无需再调用 plan_inspection_mission；"
                 "请据此向用户解释排期依据。",
                 [("plan_inspection_mission", {"line_name": line,
-                                              "reference_date": date.today().isoformat()})],
+                                              "reference_date": ref_date})],
             )
     return None
 
@@ -169,7 +173,12 @@ def _direct_lookup_node(state: AgentState) -> dict:
         steps.append(AgentStep(step_type="tool_call", content=f"（快路径）确定性调用 {name}",
                                tool_name=name, tool_input=args))
         result = execute_tool(name, args)
-        steps.append(AgentStep(step_type="tool_result", content=truncate(result), tool_name=name))
+        steps.append(AgentStep(
+            step_type="tool_result",
+            content=truncate(result),
+            tool_name=name,
+            raw_content=result,
+        ))
         blocks.append(f"## {name} 结果\n{result}")
     return {"prefetched_context": "\n\n".join(blocks), "steps": steps}
 
@@ -189,15 +198,16 @@ def _system_prompt(state: AgentState, *, final_turn: bool) -> str:
 
 
 def _llm_node(state: AgentState) -> dict:
+    cfg = load_config()
     limit = max_turns()
-    use_tools = state["turn"] < limit
+    use_tools = state["attempt_turn"] < limit
 
     resp = complete(
         state["messages"],
         system=_system_prompt(state, final_turn=not use_tools),
         tools=TOOL_DEFINITIONS if use_tools else None,
-        temperature=load_config()["agent"]["temperature"],
-        max_tokens=4096,
+        temperature=cfg["agent"]["temperature"],
+        max_tokens=int(cfg["agent"].get("max_tokens", 4096)),
         multimodal=state["model_is_multimodal"],
     )
 
@@ -205,6 +215,7 @@ def _llm_node(state: AgentState) -> dict:
         "messages": [assistant_message(resp)],
         "steps": thinking_steps(resp),
         "turn": state["turn"] + 1,
+        "attempt_turn": state["attempt_turn"] + 1,
         "pending_tool_calls": resp.tool_calls,
     }
     if not resp.has_tool_calls:
@@ -228,9 +239,19 @@ def _tools_node(state: AgentState) -> dict:
 # grade / reflect
 # ---------------------------------------------------------------------------
 
-def _collect_contexts(messages: list) -> str:
-    """把所有 tool 消息的内容作为质检的"检索资料"。"""
-    return "\n\n".join(m["content"] for m in messages if m["role"] == "tool")
+def _collect_contexts(messages: list, prefetched: str = "", *, max_chars: int = 4000) -> str:
+    """合并预取资料与全部 tool 返回作为质检上下文；超长时优先保留最新轮次的资料。"""
+    parts: list[str] = []
+    if prefetched.strip():
+        parts.append(prefetched.strip())
+    parts.extend(m["content"].strip() for m in messages if m["role"] == "tool" and m.get("content"))
+    if not parts:
+        return ""
+    joined = "\n\n".join(parts)
+    if len(joined) <= max_chars:
+        return joined
+    # 优先保留尾部（反思后最新检索的资料），头部截断提示
+    return "…（较早检索内容已省略）…\n\n" + joined[-max_chars:]
 
 
 def _parse_grade(text: str) -> dict:
@@ -247,14 +268,14 @@ def _parse_grade(text: str) -> dict:
 
 def _grade_node(state: AgentState) -> dict:
     answer = state.get("answer", "") or "（未产出最终回答）"
-    contexts = _collect_contexts(state["messages"]) or state.get("prefetched_context", "")
+    contexts = _collect_contexts(state["messages"], state.get("prefetched_context", ""))
     contexts = contexts or "（本轮未检索任何资料）"
 
     verdict_text = chat(
         [
             {"role": "system", "content": GRADE_SYSTEM},
             {"role": "user", "content": GRADE_USER_TEMPLATE.format(
-                question=state["question"], contexts=contexts[:3000], answer=answer[:2000],
+                question=state["question"], contexts=contexts, answer=answer[:2000],
             )},
         ],
         temperature=0.0,
@@ -298,6 +319,7 @@ def _reflect_node(state: AgentState) -> dict:
     return {
         "messages": [user_message(feedback)],
         "reflections": n,
+        "attempt_turn": 0,  # 重置当前尝试的轮次预算，确保反思后能够再次调用工具
         "steps": [AgentStep(step_type="reflect", content=f"第 {n} 次反思重试：{state['grade_reason']}")],
     }
 
@@ -349,6 +371,7 @@ def run_graph_agent(question: str, image_path: str | None = None) -> AgentResult
         "messages": [user_message(question, image_path=image_path)],
         "steps": [],
         "turn": 0,
+        "attempt_turn": 0,
         "reflections": 0,
         "pending_tool_calls": [],
         "answer": "",

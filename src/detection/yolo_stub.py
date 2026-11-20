@@ -6,9 +6,10 @@ v1.5 计划接入真实 YOLOv8 模型（复用候选人已有 YOLO 项目权重�
 接口约定：
     detect(image_path) -> {
         "device_type": str,
-        "candidate_defects": [str, ...],
+        "defects": [dict | str, ...],
         "keywords": [str, ...],
         "image_quality": str,
+        "_raw": str,
     }
 """
 from __future__ import annotations
@@ -20,8 +21,7 @@ from pathlib import Path
 from ..generation.llm_client import chat_with_image
 from ..generation.prompts import VLM_DEFECT_DESCRIBE_SYSTEM, VLM_DEFECT_DESCRIBE_USER
 
-JSON_BLOCK_RE = re.compile(r"```json\s*(\{.*?\})\s*```", re.DOTALL)
-JSON_BARE_RE = re.compile(r"(\{.*\})", re.DOTALL)
+JSON_BLOCK_RE = re.compile(r"```(?:json)?\s*(\{.*?\})\s*```", re.DOTALL)
 
 
 def detect(image_path: str | Path) -> dict:
@@ -34,23 +34,73 @@ def detect(image_path: str | Path) -> dict:
     return _parse_json(raw)
 
 
+def _extract_first_json_object(text: str) -> dict | None:
+    m = JSON_BLOCK_RE.search(text)
+    if m:
+        try:
+            obj = json.loads(m.group(1))
+            if isinstance(obj, dict):
+                return obj
+        except json.JSONDecodeError:
+            pass
+
+    start = text.find("{")
+    if start < 0:
+        return None
+    depth = 0
+    in_str = escaped = False
+    for i, ch in enumerate(text[start:], start):
+        if in_str:
+            if escaped:
+                escaped = False
+            elif ch == "\\":
+                escaped = True
+            elif ch == '"':
+                in_str = False
+            continue
+        if ch == '"':
+            in_str = True
+        elif ch == "{":
+            depth += 1
+        elif ch == "}":
+            depth -= 1
+            if depth == 0:
+                try:
+                    obj = json.loads(text[start : i + 1])
+                    return obj if isinstance(obj, dict) else None
+                except json.JSONDecodeError:
+                    return None
+    return None
+
+
+def _as_list(val: object) -> list:
+    if val is None:
+        return []
+    if isinstance(val, list):
+        return val
+    if isinstance(val, str):
+        return [val.strip()] if val.strip() else []
+    return [val]
+
+
 def _parse_json(raw: str) -> dict:
-    fallback = {
+    fallback: dict = {
         "device_type": "未识别",
         "defects": [],
         "keywords": [],
         "image_quality": "未评估",
         "_raw": raw,
     }
-    text = raw.strip()
-    m = JSON_BLOCK_RE.search(text) or JSON_BARE_RE.search(text)
-    if not m:
+    data = _extract_first_json_object(raw.strip())
+    if not data:
         return fallback
-    try:
-        data = json.loads(m.group(1))
-    except json.JSONDecodeError:
-        return fallback
-    fallback.update({k: data.get(k, fallback.get(k)) for k in ("device_type", "defects", "keywords", "image_quality")})
+    if isinstance(data.get("device_type"), str) and data["device_type"].strip():
+        fallback["device_type"] = data["device_type"].strip()
+    if isinstance(data.get("image_quality"), str) and data["image_quality"].strip():
+        fallback["image_quality"] = data["image_quality"].strip()
+    raw_defects = data.get("defects") if "defects" in data else data.get("candidate_defects")
+    fallback["defects"] = _as_list(raw_defects)
+    fallback["keywords"] = [str(k).strip() for k in _as_list(data.get("keywords")) if str(k).strip()]
     return fallback
 
 

@@ -47,11 +47,26 @@ class LLMResponse:
         return bool(self.tool_calls)
 
 
+MAX_IMAGE_BYTES = 20 * 1024 * 1024  # 20 MB，避免超大图片 base64 撑爆请求体
+_MIME_BY_SUFFIX = {
+    "jpg": "image/jpeg",
+    "jpeg": "image/jpeg",
+    "png": "image/png",
+    "webp": "image/webp",
+    "gif": "image/gif",
+}
+
+
 def encode_image(image_path: str | Path) -> dict:
     """把本地图片读成中立的 image ContentPart（唯一一处 base64 编码实现）。"""
     path = Path(image_path)
+    if not path.is_file():
+        raise FileNotFoundError(f"图像文件不存在：{path}")
+    size = path.stat().st_size
+    if size > MAX_IMAGE_BYTES:
+        raise ValueError(f"图像文件过大（{size / (1024 * 1024):.1f} MB > 20 MB）：{path.name}")
     suffix = path.suffix.lower().lstrip(".")
-    media_type = f"image/{'jpeg' if suffix in ('jpg', 'jpeg') else suffix}"
+    media_type = _MIME_BY_SUFFIX.get(suffix, "image/jpeg")
     return {
         "type": "image",
         "media_type": media_type,

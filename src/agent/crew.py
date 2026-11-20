@@ -34,7 +34,7 @@ from ..config import load_config
 from ..generation.llm_client import complete
 from ..generation.llm_types import assistant_message, user_message
 from ..mission.airspace import check_flight, format_report
-from .agent import AgentStep, run_tool_calls, thinking_steps
+from .agent import FINAL_TURN_INSTRUCTION, AgentStep, run_tool_calls, thinking_steps
 from .tools import TOOL_DEFINITIONS
 
 ROLE_TOOLS = {
@@ -104,12 +104,13 @@ def _run_role(role: str, system: str, task: str, *, max_turns: int = 4) -> tuple
 
     for turn in range(max_turns + 1):
         use_tools = bool(tools) and turn < max_turns
+        sys_prompt = system if (use_tools or not tools) else system + FINAL_TURN_INSTRUCTION
         resp = complete(
             messages,
-            system=system,
+            system=sys_prompt,
             tools=tools if use_tools else None,
             temperature=cfg["agent"]["temperature"],
-            max_tokens=4096,
+            max_tokens=int(cfg["agent"].get("max_tokens", 4096)),
         )
         messages.append(assistant_message(resp))
         steps.extend(thinking_steps(resp))
@@ -118,22 +119,24 @@ def _run_role(role: str, system: str, task: str, *, max_turns: int = 4) -> tuple
         tool_steps, tool_messages = run_tool_calls(resp)
         steps.extend(tool_steps)
         messages.extend(tool_messages)
-    return "", steps
+    return "（该角色达到最大推理轮次，未产出完整文本）", steps
 
 
 def _planner_node(state: CrewState) -> dict:
-    task = (
-        f"请为线路「{state['line_name'] or '全部线路'}」生成 {state['reference_date']} 的巡检任务计划。"
-        "调用 plan_inspection_mission（line_name 与 reference_date 照此传入），"
-        "然后按职责要求输出。"
-    )
-    text, steps = _run_role("planner", PLANNER_SYSTEM, task)
-    # 塔位列表由确定性规划结果给出，不从模型自由文本里正则抠——避免模型漏写或编号写错
-    from ..mission.planner import plan_mission
+    # 先确定性算出计划，确保 plan_md 与 asset_ids 来自同一份计划且避免重复计算
+    from ..mission.planner import format_plan, plan_mission
 
     plan = plan_mission(state["reference_date"], state["line_name"] or None)
     asset_ids = [aid for s in plan.sorties for aid in s.asset_ids]
-    return {"plan_md": text, "asset_ids": asset_ids, "steps": steps}
+    plan_text = format_plan(plan)
+    task = (
+        f"以下是系统为线路「{state['line_name'] or '全部线路'}」在 {state['reference_date']} "
+        f"确定性生成的巡检任务计划（已按时效与航线优化计算，无需重新调用 plan_inspection_mission；"
+        f"如需查询个别塔位档案可调用 lookup_asset）：\n\n{plan_text}\n\n"
+        "请按职责要求输出：① 待飞杆塔编号列表 ② 架次编排 ③ 排期依据一句话。"
+    )
+    text, steps = _run_role("planner", PLANNER_SYSTEM, task)
+    return {"plan_md": text or plan_text, "asset_ids": asset_ids, "steps": steps}
 
 
 def _clearance_node(state: CrewState) -> dict:
@@ -141,8 +144,8 @@ def _clearance_node(state: CrewState) -> dict:
     if not state["asset_ids"]:
         return {
             "clearance_md": "无待飞塔位，跳过合规校验。",
-            "clearance_verdict": "allowed",
-            "steps": [AgentStep(step_type="grade", content="合规闸门：无待飞塔位")],
+            "clearance_verdict": "empty",
+            "steps": [AgentStep(step_type="grade", content="合规闸门：无待飞塔位，跳过逐基诊断")],
         }
     report = check_flight(state["asset_ids"], agl_m=state["agl_m"], weather=state["weather"])
     step = AgentStep(
@@ -153,14 +156,19 @@ def _clearance_node(state: CrewState) -> dict:
 
 
 def _after_clearance(state: CrewState) -> str:
-    """全员禁飞就没必要再花模型调用做逐基诊断，直接让调度员出改期方案。"""
-    return "dispatcher" if state["clearance_verdict"] == "forbidden" else "diagnostician"
+    """全员禁飞或无待飞塔位时，跳过诊断员，直接交调度员收口。"""
+    if state["clearance_verdict"] in ("forbidden", "empty") or not state["asset_ids"]:
+        return "dispatcher"
+    return "diagnostician"
 
 
 def _diagnostician_node(state: CrewState) -> dict:
-    ids = ", ".join(state["asset_ids"][:12]) or "（无）"
+    total = len(state["asset_ids"])
+    shown = state["asset_ids"][:12]
+    ids = ", ".join(shown) or "（无）"
+    omitted_note = f"（共 {total} 基，此处仅列出前 12 基，其余 {total - 12} 基已省略）" if total > 12 else ""
     task = (
-        f"规划员给出的待飞杆塔：{ids}\n\n"
+        f"规划员给出的待飞杆塔：{ids}{omitted_note}\n\n"
         f"规划说明：\n{state['plan_md']}\n\n"
         "请对其中因缺陷复查而入选的杆塔，逐基给出缺陷定性、等级判定与处置措施，并标注规程章节与 case_id。"
     )

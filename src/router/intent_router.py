@@ -15,8 +15,8 @@ from __future__ import annotations
 
 import re
 
-ASSET_ID_RE = re.compile(r"[A-Z]{2}-\d{3}-\d{3}")
-LINE_NAME_RE = re.compile(r"[一-龥]{2,6}\s*\d{2,3}kV\s*[一-龥]*线路")
+ASSET_ID_RE = re.compile(r"[A-Za-z]{2}-\d{2,3}-\d{3}")
+LINE_NAME_RE = re.compile(r"[一-龥]{2,10}\s*\d{2,3}\s*[kK][vV]\s*[一-龥]*线路")
 
 HISTORY_KEYWORDS = ("历史", "上次", "之前", "曾经", "以往", "档案")
 PLAN_KEYWORDS = ("复飞", "架次", "任务计划", "巡检计划", "排期", "排班", "怎么排", "航线", "作业计划")
@@ -40,11 +40,11 @@ def detect_intent(question: str) -> str:
 
 def extract_asset_id(question: str) -> str | None:
     m = ASSET_ID_RE.search(question)
-    return m.group(0) if m else None
+    return m.group(0).upper() if m else None
 
 
 def extract_asset_ids(question: str) -> list[str]:
-    return list(dict.fromkeys(ASSET_ID_RE.findall(question)))
+    return list(dict.fromkeys(m.upper() for m in ASSET_ID_RE.findall(question)))
 
 
 def extract_line_name(question: str) -> str | None:

@@ -148,7 +148,7 @@ def answer_question(question: str) -> dict:
     """问答式入口：检索规程 + 案例 + 融合 -> 回答"""
     reg_hits = retrieve_regulations(question)
     case_hits = retrieve_cases(question)
-    fused = fuse_rrf([reg_hits, case_hits], top_k=6)
+    fused = fuse_rrf([reg_hits, case_hits])
 
     context = _format_chunks(fused, "上下文")
     user_prompt = QA_USER_TEMPLATE.format(context=context, question=question)

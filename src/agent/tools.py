@@ -53,6 +53,10 @@ TOOL_DEFINITIONS = [
                     "type": "string",
                     "description": "可选，按资产类型过滤，例如'110kV角钢塔'、'220kV角钢塔'",
                 },
+                "asset_id": {
+                    "type": "string",
+                    "description": "可选，按资产编号精确过滤，例如'JN-110-052'",
+                },
             },
             "required": ["query"],
         },
@@ -208,6 +212,7 @@ def _dispatch(name: str, args: dict) -> str:
             args["query"],
             defect_type=args.get("defect_type"),
             asset_type=args.get("asset_type"),
+            asset_id=args.get("asset_id"),
         )
         return _format_hits(hits, kind="历史案例")
 
@@ -222,7 +227,8 @@ def _dispatch(name: str, args: dict) -> str:
     if name == "lookup_asset_history":
         from ..retrieval.retriever import retrieve_asset_history
 
-        history = retrieve_asset_history(args["asset_id"], limit=int(args.get("limit") or 5))
+        limit = max(1, min(50, int(args.get("limit") or 5)))
+        history = retrieve_asset_history(args["asset_id"], limit=limit)
         if not history:
             return f"资产 {args['asset_id']} 无历史巡检记录。"
         return json.dumps(history, ensure_ascii=False, indent=2)
@@ -250,22 +256,26 @@ def _dispatch(name: str, args: dict) -> str:
         from ..policy.policy_graph import active_policy
         from ..policy.simulator import format_sim, simulate
 
+        raw_trials = args.get("trials")
+        trials = max(1, min(200, int(raw_trials))) if raw_trials is not None else None
         return format_sim(simulate(
             active_policy(),
             args.get("reference_date") or date.today().isoformat(),
             args.get("line_name") or None,
             args.get("weather") or DEFAULT_SIM_WEATHER,
-            trials=int(args.get("trials") or 30),
+            trials=trials,
         ))
 
     if name == "optimize_flight_policy":
         from ..policy.selflearn import format_learning, search
 
+        raw_trials = args.get("trials")
+        trials = max(1, min(200, int(raw_trials))) if raw_trials is not None else None
         return format_learning(search(
             args.get("reference_date") or date.today().isoformat(),
             args.get("line_name") or None,
             args.get("weather") or DEFAULT_SIM_WEATHER,
-            trials=int(args.get("trials") or 24),
+            trials=trials,
         ))
 
     return f"未知工具: {name}"
