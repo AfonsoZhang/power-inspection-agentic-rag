@@ -229,7 +229,7 @@ start →[router]                                 ├→ [agent] ─(含 tool_ca
 ## 四、依赖分层与 CI
 
 重依赖（`chromadb` / `sentence-transformers` / `openai` / `anthropic` / `streamlit`）
-一律在函数内 import。带来的直接好处是 **CI 只装 `requirements-dev.txt` 就能跑完 142 个单测，
+一律在函数内 import。带来的直接好处是 **CI 只装 `requirements-dev.txt` 就能跑完 179 个单测，
 不下模型、不联网、不需要任何 API Key** —— 这本身就是对"懒加载 + 确定性核心"这个设计的回归验证。
 
 ## 五、检索质量调优手段
@@ -240,11 +240,11 @@ start →[router]                                 ├→ [agent] ─(含 tool_ca
 | 元数据过滤（asset_type / defect_type） | 启用 | 增加 severity 过滤 |
 | RRF 融合 | 启用 | 加入业务权重 |
 | Rerank（重排模型） | 未启用 | 引入 BGE-Reranker-v2-m3 |
-| 关键词召回（BM25） | 未启用 | 与向量召回组成 hybrid |
+| 关键词召回（BM25） | 规程库已启用，与向量结果经 RRF 融合 | 用新故障样本核对领域词扩展 |
 
-`eval/retrieval_eval.py` 的实测显示 `k` 从 6 提到 8 指标不变（Recall 0.911 / 全召回 0.800），
-说明当前瓶颈不在召回条数，而在切分粒度与 query 表述——这正是上表把 rerank 与 BM25
-排在前面的依据。
+本轮保留向量查询原文，仅为 BM25 补充盐密、验收时效等术语。单资产查询优先保留精确匹配的案例。
+按同一索引重跑，15 道原有文本题中，参考项全部命中的题数从 13 增至 15。12 道补充诊断题单列，
+详见[同环境逐题对照](../eval/results/paired_retrieval.json)。两组数据均来自合成语料。
 
 ## 六、可观测性
 

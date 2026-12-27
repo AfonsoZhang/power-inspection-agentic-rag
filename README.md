@@ -19,7 +19,7 @@
 | **Graph-as-Policy** | 作业流程 = 类型化计算图。模型只在编译期拼图（带"校验→打回重修"闭环），运行期按图执行；图能在蒙特卡洛仿真里被搜索、被安全判据否决，也能存成 JSON 脱机执行 |
 | **provider 中立** | 默认 DeepSeek，一行配置切到任何 OpenAI 兼容端点或 Anthropic 协议；Agent 层不出现任何 SDK 类型 |
 | **本地 Embedding** | sentence-transformers（BAAI/bge-small-zh-v1.5），检索侧零外部 API |
-| **162 个单测 + CI** | 不下模型、不联网、不需要 API Key 就能全绿 |
+| **179 个单测 + CI** | 不下模型、不联网、不需要 API Key 就能全绿 |
 
 ## 快速开始
 
@@ -160,21 +160,38 @@ vlm:
 
 ## 评测
 
-### 检索质量（`make eval-retrieval`，**不需要 API Key，任何人可复现**）
+### 检索质量
 
-在 20 条 golden QA 上评规程库 + 案例库的召回。剔除 5 条多模态题（输入是图像，
-用题干做文本检索衡量不到真实链路），`asset::` 参考走确定性查表、不混入检索指标。
+用同一份 BGE 索引对比 [原版代码](https://github.com/AfonsoZhang/power-inspection-agentic-rag/tree/536e1a987660977321318e0de6f4d05ca3615e55)
+与当前实现。规程 49 个片段、缺陷案例 12 条，按题平均。分别运行 k=6 和 k=8，两次逐题结果一致。
 
-| 指标 | k=6 | k=8 |
-|---|---|---|
-| Recall@k | **0.911** | 0.911 |
-| MRR | **0.943** | 0.941 |
-| 命中率（至少命中一条参考章节） | **1.000** | 1.000 |
-| 全召回率（参考章节全部召回） | **0.800** | 0.800 |
-| 资产查表成功率 | 1.000 | 1.000 |
+| 测试集 | Recall@6 原版 → 当前 | 全部参考项命中 | MRR 原版 → 当前 |
+|---|---|---|---|
+| 15 道原有文本题 | 0.9333 → 1.0000 | 13 → 15 题 | 1.0000 → 1.0000 |
+| 12 道补充诊断题 | 1.0000 → 1.0000 | 12 → 12 题 | 0.9583 → 1.0000 |
 
-k 从 6 提到 8 指标不变 → 瓶颈不在召回条数，而在切分粒度与 query 表述。
-逐题明细（含漏召回的 3 题）见 [`eval/results/`](eval/results/)。
+- Q13 的“盐雾”在规程中用“等值附盐密度”表示。Q14 需要同时找到验收时效和验证周期。只在 BM25 查询中补充相关术语，向量查询保留原文。补充题 R04 的首命中从第 2 位升至第 1 位。
+- Q11 本次在原版已完整命中。对只点名一个资产的问题，另外增加精确编号匹配的排序保护，用离线测试覆盖候选互相挤占的情况。
+- [逐题对照和模型版本](eval/results/paired_retrieval.json)记录两次运行。15 道题参与了调优，[补充题](eval/retrieval_checks.jsonl)由作者编写，样本小且数据合成。分数仅衡量参考章节和案例能否被检索到，未评估生成答案或业务效果。
+- [旧 k=6 报告](eval/results/retrieval_k6.json)和[旧 k=8 报告](eval/results/retrieval_k8.json)保留原值 0.9111。旧报告中 Q13 的首命中位次为 7 和 9，超出各自单库的 k。本次按规程与案例各取前 k 条，在各库内取最早命中名次。资产查表单独计数，5 道图像题单列。
+
+安装运行依赖并构建索引后，可用以下命令复测。首次加载会下载本地向量模型，不需要服务商密钥。
+
+```sh
+python scripts/build_index.py
+python eval/retrieval_eval.py --k 6
+python eval/retrieval_eval.py --k 8
+python eval/retrieval_eval.py --checks --k 6
+python eval/retrieval_eval.py --checks --k 8
+```
+
+新结果分别写入 `eval/results/retrieval_current_k*.json` 与 `retrieval_checks_k*.json`，保留原报告。
+
+### 五道图像题
+
+1. 仅安装 `requirements-dev.txt` 即可运行 `python eval/check_images.py`。离线解码 V01–V05，核对 7 个章节引用，逐字节检查 OpenAI 和 Anthropic 两种请求格式。[输入清单](eval/results/image_inputs.json)记录图像尺寸和校验值。
+2. 配好视觉模型和文本评委后，运行 `python eval/ragas_eval.py --images-only`。这一步会调用模型，可能产生费用。报告按题区分有效、失败、跳过，三个分数均在 1–5 内才纳入均值。缺少视觉模型或有未完成题目时返回非零状态。
+3. 本轮仅验证图像输入和评测流程，未调用在线模型。视觉诊断质量仍待测。
 
 ### 生成质量（需要 API Key）
 
@@ -223,7 +240,7 @@ k 从 6 提到 8 指标不变 → 瓶颈不在召回条数，而在切分粒度�
 │   ├── airspace/              # 空域限制区 / 气象限值 / 安全距离
 │   └── policies/              # 自学习固化的策略图（可脱机执行）
 ├── eval/                      # 检索评测 + 策略自学习（均免 Key）+ 业务 KPI + LLM-as-Judge
-├── tests/                     # 162 个单测
+├── tests/                     # 179 个单测
 ├── docs/                      # 架构说明 / PRD / ROI
 └── config.yaml
 ```
@@ -256,7 +273,7 @@ k 从 6 提到 8 指标不变 → 瓶颈不在召回条数，而在切分粒度�
 > 后四份是产品侧的思考演练：访谈对象为**虚拟用户角色**，指标为**设计目标与验收阈值**，
 > ROI 为基于公开价格与行业耗时假设的**测算**，系统未上线、无灰度数据。
 > 本仓库**已实测**的数字只有两项，都免 API Key 可复现，结果提交在 [`eval/results/`](eval/results/)：
-> 检索质量（Recall@6 0.911）与策略图自学习（240 张候选图择优）。
+> 检索质量（15 道调优题和 12 道补充题分开报告）与策略图自学习（240 张候选图择优）。
 
 ## License
 

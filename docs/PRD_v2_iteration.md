@@ -61,7 +61,7 @@
 
 ### 3.1 已经测到的（免 API Key，任何人可复现）
 
-这两项不依赖模型服务商，结果已提交在 `eval/results/`：
+下表保留当时的迭代结果。更新后的检索结果见[同环境对照](../eval/results/paired_retrieval.json)。原记录在 `eval/results/`：
 
 | 评测 | 命令 | 结果 |
 |---|---|---|

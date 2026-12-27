@@ -1,0 +1,462 @@
+{
+  "scope": "Local CPU retrieval, synthetic data. First hit is the minimum rank within each source. Asset lookups and images are excluded from recall.",
+  "base_commit": "536e1a987660977321318e0de6f4d05ca3615e55",
+  "environment": {
+    "python": "3.12.10",
+    "torch": "2.8.0",
+    "transformers": "4.57.3",
+    "sentence-transformers": "5.1.2",
+    "chromadb": "1.3.5"
+  },
+  "model": "BAAI/bge-small-zh-v1.5",
+  "revision": "7999e1d3359715c523056ef9478215996d62a620",
+  "index": {
+    "regulations": 49,
+    "cases": 12
+  },
+  "k": [
+    6,
+    8
+  ],
+  "note": "Both k runs produced identical per-question metrics. The golden questions informed vocabulary tuning. The separate checks are author-written diagnostics.",
+  "suites": {
+    "golden": {
+      "before": {
+        "n_questions": 15,
+        "skipped_multimodal": [
+          "V01",
+          "V02",
+          "V03",
+          "V04",
+          "V05"
+        ],
+        "recall_at_k": 0.9333,
+        "mrr": 1.0,
+        "hit_rate": 1.0,
+        "full_recall_rate": 0.8667,
+        "asset_lookup_success": 1.0
+      },
+      "after": {
+        "n_questions": 15,
+        "skipped_multimodal": [
+          "V01",
+          "V02",
+          "V03",
+          "V04",
+          "V05"
+        ],
+        "recall_at_k": 1.0,
+        "mrr": 1.0,
+        "hit_rate": 1.0,
+        "full_recall_rate": 1.0,
+        "asset_lookup_success": 1.0
+      },
+      "questions": [
+        {
+          "qid": "Q01",
+          "n_refs": 1,
+          "before": {
+            "matched": 1,
+            "first_rank": 1,
+            "missed": []
+          },
+          "after": {
+            "matched": 1,
+            "first_rank": 1,
+            "missed": []
+          }
+        },
+        {
+          "qid": "Q02",
+          "n_refs": 2,
+          "before": {
+            "matched": 2,
+            "first_rank": 1,
+            "missed": []
+          },
+          "after": {
+            "matched": 2,
+            "first_rank": 1,
+            "missed": []
+          }
+        },
+        {
+          "qid": "Q03",
+          "n_refs": 1,
+          "before": {
+            "matched": 1,
+            "first_rank": 1,
+            "missed": []
+          },
+          "after": {
+            "matched": 1,
+            "first_rank": 1,
+            "missed": []
+          }
+        },
+        {
+          "qid": "Q04",
+          "n_refs": 1,
+          "before": {
+            "matched": 1,
+            "first_rank": 1,
+            "missed": []
+          },
+          "after": {
+            "matched": 1,
+            "first_rank": 1,
+            "missed": []
+          }
+        },
+        {
+          "qid": "Q05",
+          "n_refs": 1,
+          "before": {
+            "matched": 1,
+            "first_rank": 1,
+            "missed": []
+          },
+          "after": {
+            "matched": 1,
+            "first_rank": 1,
+            "missed": []
+          }
+        },
+        {
+          "qid": "Q06",
+          "n_refs": 1,
+          "before": {
+            "matched": 1,
+            "first_rank": 1,
+            "missed": []
+          },
+          "after": {
+            "matched": 1,
+            "first_rank": 1,
+            "missed": []
+          }
+        },
+        {
+          "qid": "Q07",
+          "n_refs": 1,
+          "before": {
+            "matched": 1,
+            "first_rank": 1,
+            "missed": []
+          },
+          "after": {
+            "matched": 1,
+            "first_rank": 1,
+            "missed": []
+          }
+        },
+        {
+          "qid": "Q08",
+          "n_refs": 1,
+          "before": {
+            "matched": 1,
+            "first_rank": 1,
+            "missed": []
+          },
+          "after": {
+            "matched": 1,
+            "first_rank": 1,
+            "missed": []
+          }
+        },
+        {
+          "qid": "Q09",
+          "n_refs": 2,
+          "before": {
+            "matched": 2,
+            "first_rank": 1,
+            "missed": []
+          },
+          "after": {
+            "matched": 2,
+            "first_rank": 1,
+            "missed": []
+          }
+        },
+        {
+          "qid": "Q10",
+          "n_refs": 1,
+          "before": {
+            "matched": 1,
+            "first_rank": 1,
+            "missed": []
+          },
+          "after": {
+            "matched": 1,
+            "first_rank": 1,
+            "missed": []
+          }
+        },
+        {
+          "qid": "Q11",
+          "n_refs": 3,
+          "before": {
+            "matched": 3,
+            "first_rank": 1,
+            "missed": []
+          },
+          "after": {
+            "matched": 3,
+            "first_rank": 1,
+            "missed": []
+          }
+        },
+        {
+          "qid": "Q12",
+          "n_refs": 2,
+          "before": {
+            "matched": 2,
+            "first_rank": 1,
+            "missed": []
+          },
+          "after": {
+            "matched": 2,
+            "first_rank": 1,
+            "missed": []
+          }
+        },
+        {
+          "qid": "Q13",
+          "n_refs": 2,
+          "before": {
+            "matched": 1,
+            "first_rank": 1,
+            "missed": [
+              "绝缘子巡视与处置规程::第三章 典型缺陷处置 > 3.3 绝缘子串污秽闪络"
+            ]
+          },
+          "after": {
+            "matched": 2,
+            "first_rank": 1,
+            "missed": []
+          }
+        },
+        {
+          "qid": "Q14",
+          "n_refs": 2,
+          "before": {
+            "matched": 1,
+            "first_rank": 1,
+            "missed": [
+              "杆塔本体巡检规范::第三章 处置流程 > 3.2 时效要求"
+            ]
+          },
+          "after": {
+            "matched": 2,
+            "first_rank": 1,
+            "missed": []
+          }
+        },
+        {
+          "qid": "Q15",
+          "n_refs": 1,
+          "before": {
+            "matched": 1,
+            "first_rank": 1,
+            "missed": []
+          },
+          "after": {
+            "matched": 1,
+            "first_rank": 1,
+            "missed": []
+          }
+        }
+      ]
+    },
+    "checks": {
+      "before": {
+        "n_questions": 12,
+        "skipped_multimodal": [],
+        "recall_at_k": 1.0,
+        "mrr": 0.9583,
+        "hit_rate": 1.0,
+        "full_recall_rate": 1.0,
+        "asset_lookup_success": null
+      },
+      "after": {
+        "n_questions": 12,
+        "skipped_multimodal": [],
+        "recall_at_k": 1.0,
+        "mrr": 1.0,
+        "hit_rate": 1.0,
+        "full_recall_rate": 1.0,
+        "asset_lookup_success": null
+      },
+      "questions": [
+        {
+          "qid": "R01",
+          "n_refs": 1,
+          "before": {
+            "matched": 1,
+            "first_rank": 1,
+            "missed": []
+          },
+          "after": {
+            "matched": 1,
+            "first_rank": 1,
+            "missed": []
+          }
+        },
+        {
+          "qid": "R02",
+          "n_refs": 1,
+          "before": {
+            "matched": 1,
+            "first_rank": 1,
+            "missed": []
+          },
+          "after": {
+            "matched": 1,
+            "first_rank": 1,
+            "missed": []
+          }
+        },
+        {
+          "qid": "R03",
+          "n_refs": 1,
+          "before": {
+            "matched": 1,
+            "first_rank": 1,
+            "missed": []
+          },
+          "after": {
+            "matched": 1,
+            "first_rank": 1,
+            "missed": []
+          }
+        },
+        {
+          "qid": "R04",
+          "n_refs": 1,
+          "before": {
+            "matched": 1,
+            "first_rank": 2,
+            "missed": []
+          },
+          "after": {
+            "matched": 1,
+            "first_rank": 1,
+            "missed": []
+          }
+        },
+        {
+          "qid": "R05",
+          "n_refs": 1,
+          "before": {
+            "matched": 1,
+            "first_rank": 1,
+            "missed": []
+          },
+          "after": {
+            "matched": 1,
+            "first_rank": 1,
+            "missed": []
+          }
+        },
+        {
+          "qid": "R06",
+          "n_refs": 2,
+          "before": {
+            "matched": 2,
+            "first_rank": 1,
+            "missed": []
+          },
+          "after": {
+            "matched": 2,
+            "first_rank": 1,
+            "missed": []
+          }
+        },
+        {
+          "qid": "R07",
+          "n_refs": 1,
+          "before": {
+            "matched": 1,
+            "first_rank": 1,
+            "missed": []
+          },
+          "after": {
+            "matched": 1,
+            "first_rank": 1,
+            "missed": []
+          }
+        },
+        {
+          "qid": "R08",
+          "n_refs": 1,
+          "before": {
+            "matched": 1,
+            "first_rank": 1,
+            "missed": []
+          },
+          "after": {
+            "matched": 1,
+            "first_rank": 1,
+            "missed": []
+          }
+        },
+        {
+          "qid": "R09",
+          "n_refs": 1,
+          "before": {
+            "matched": 1,
+            "first_rank": 1,
+            "missed": []
+          },
+          "after": {
+            "matched": 1,
+            "first_rank": 1,
+            "missed": []
+          }
+        },
+        {
+          "qid": "R10",
+          "n_refs": 1,
+          "before": {
+            "matched": 1,
+            "first_rank": 1,
+            "missed": []
+          },
+          "after": {
+            "matched": 1,
+            "first_rank": 1,
+            "missed": []
+          }
+        },
+        {
+          "qid": "R11",
+          "n_refs": 1,
+          "before": {
+            "matched": 1,
+            "first_rank": 1,
+            "missed": []
+          },
+          "after": {
+            "matched": 1,
+            "first_rank": 1,
+            "missed": []
+          }
+        },
+        {
+          "qid": "R12",
+          "n_refs": 3,
+          "before": {
+            "matched": 3,
+            "first_rank": 1,
+            "missed": []
+          },
+          "after": {
+            "matched": 3,
+            "first_rank": 1,
+            "missed": []
+          }
+        }
+      ]
+    }
+  }
+}

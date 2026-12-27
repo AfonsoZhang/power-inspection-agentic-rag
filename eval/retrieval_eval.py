@@ -1,7 +1,7 @@
 """检索质量评测：Recall@k / MRR / 命中率（**不需要任何 API Key**）
 
 这是三个评测脚本里唯一不依赖大模型的一个——只用本地 sentence-transformers
-和 ChromaDB，所以谁 clone 下来都能复现同一组数字。它衡量的是 RAG 的地基：
+和 ChromaDB，模型版本及索引可能影响结果。它衡量的是 RAG 的地基：
 生成再好，检索没把该给的条款捞上来，答案就只能靠编。
 
 参考答案 reference_chunks 有三种前缀，按来源分开评：
@@ -17,7 +17,7 @@
 asset:: 参考走的是确定性查表（命中与否只取决于档案库有没有这条记录），
 不属于"检索质量"，同样单列不混入 Recall。
 
-用法：python eval/retrieval_eval.py [--k 6]
+用法：python eval/retrieval_eval.py [--k 6] [--checks]
 """
 from __future__ import annotations
 
@@ -33,8 +33,8 @@ GOLDEN_PATH = ROOT / "eval" / "golden_qa.jsonl"
 RESULTS_DIR = ROOT / "eval" / "results"
 
 
-def load_samples() -> list[dict]:
-    with GOLDEN_PATH.open(encoding="utf-8") as f:
+def load_samples(path: Path | None = None) -> list[dict]:
+    with (path or GOLDEN_PATH).open(encoding="utf-8") as f:
         return [json.loads(line) for line in f if line.strip()]
 
 
@@ -53,11 +53,13 @@ def chunk_matches(chunk_id: str, reference: str) -> bool:
     return section == ref_section or section.startswith(ref_section + " > ")
 
 
-def evaluate(k: int) -> dict:
+def evaluate(k: int, *, checks: bool = False) -> dict:
     # 检索栈是重依赖，放在函数内 import，好让 chunk_matches 这类纯函数能被单测直接引用
     from src.retrieval.retriever import retrieve_asset_card, retrieve_cases, retrieve_regulations
 
-    samples = load_samples()
+    if k < 1:
+        raise ValueError("k must be positive")
+    samples = load_samples(ROOT / "eval/retrieval_checks.jsonl") if checks else load_samples()
     # 带图的题目输入是图像，用题干做文本检索衡量不到真实链路，单独剔除
     graded = [s for s in samples if s.get("reference_chunks") and not s.get("image_path")]
     skipped = [s["qid"] for s in samples if s.get("image_path")]
@@ -128,9 +130,12 @@ def evaluate(k: int) -> dict:
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--k", type=int, default=6, help="召回条数")
+    parser.add_argument("--checks", action="store_true", help="仅运行补充诊断题，单独统计")
     args = parser.parse_args()
+    if args.k < 1:
+        parser.error("k must be positive")
 
-    result = evaluate(args.k)
+    result = evaluate(args.k, checks=args.checks)
     s = result["summary"]
     print(f"检索评测（k={s['k']}，{s['n_questions']} 题）")
     print(f"  Recall@{s['k']} : {s['recall_at_k']:.3f}")
@@ -149,7 +154,8 @@ def main() -> None:
             print(f"  {r['qid']}  {r['n_matched']}/{r['n_refs']}  漏: {r['missed']}")
 
     RESULTS_DIR.mkdir(parents=True, exist_ok=True)
-    out = RESULTS_DIR / f"retrieval_k{args.k}.json"
+    suite = "checks" if args.checks else "current"
+    out = RESULTS_DIR / f"retrieval_{suite}_k{args.k}.json"
     out.write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
     print(f"\n明细已写入 {out.relative_to(ROOT)}")
 

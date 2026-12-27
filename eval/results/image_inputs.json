@@ -1,0 +1,45 @@
+{
+  "scope": "offline-inputs-only",
+  "images": [
+    {
+      "qid": "V01",
+      "image": "demo/sample_images/insulator_001.jpg",
+      "width": 1152,
+      "height": 864,
+      "references": 1,
+      "sha256": "54740c905a56364f4a81afd40c8e2d7213bb4c0c18275700ffdbd08bd2131b6a"
+    },
+    {
+      "qid": "V02",
+      "image": "demo/sample_images/insulator_002.jpg",
+      "width": 1152,
+      "height": 864,
+      "references": 2,
+      "sha256": "1dfd4aa2631de4e6b3056b95e281388ce8f7fe5665b39bd9e356735f61df4c13"
+    },
+    {
+      "qid": "V03",
+      "image": "demo/sample_images/insulator_003.jpg",
+      "width": 1152,
+      "height": 864,
+      "references": 1,
+      "sha256": "16f887c21adb27196bd9380973f065ffdd34b81d92a42b30fc03c760ed0d1f24"
+    },
+    {
+      "qid": "V04",
+      "image": "demo/sample_images/insulator_004.jpg",
+      "width": 864,
+      "height": 1152,
+      "references": 2,
+      "sha256": "4c845d9849e0e5d64c1459eb7404bfd37f814d4528dd483d6bc3eacd142583a8"
+    },
+    {
+      "qid": "V05",
+      "image": "demo/sample_images/insulator_005.jpg",
+      "width": 864,
+      "height": 1152,
+      "references": 1,
+      "sha256": "d7004baa7c80d61e0686f462d5a50f8a598ab0754a1174a51ef31aba95ad6e71"
+    }
+  ]
+}

@@ -3,17 +3,18 @@
 对 golden_qa.jsonl 中的每个问题，分三种模式运行：
 1. Basic RAG（纯文本，固定检索→生成）
 2. Agent RAG（纯文本，LLM 自主调用工具）
-3. Agent RAG + 图像（多模态，仅图像题；未配置 vlm 时自动跳过）
+3. Agent RAG + 图像（多模态，仅图像题，未配置时逐题记录跳过原因）
 
 评委：config.yaml 里配置的文本模型（默认 deepseek-chat），三个维度：
 - Faithfulness: 答案是否忠实于检索上下文，无编造
 - Answer Relevancy: 答案是否切题、完整
 - Context Precision: 检索到的上下文是否相关
 
-用法：python eval/ragas_eval.py
+用法：python eval/ragas_eval.py [--images-only]
 """
 from __future__ import annotations
 
+import argparse
 import json
 import sys
 import time
@@ -192,6 +193,10 @@ def collect_and_judge(samples: list[dict]) -> dict:
 
     if image_samples and not vlm_available():
         print(f"未配置多模态模型，跳过 {len(image_samples)} 条图像题（config.yaml 的 vlm.enabled）")
+        results["agent_image"] = [
+            {"qid": s["qid"], "image": s["image_path"], "skipped": "vlm_unavailable"}
+            for s in image_samples
+        ]
         image_samples = []
 
     print(f"\n文本题 {len(text_samples)} 条，图像题 {len(image_samples)} 条\n")
@@ -243,30 +248,37 @@ def collect_and_judge(samples: list[dict]) -> dict:
             print(f"  -> {ir['elapsed_s']}s {ir['turns']}轮 | F={scores['faithfulness']} R={scores['answer_relevancy']} C={scores['context_precision']}")
         except Exception as e:
             print(f"  -> FAIL: {e}")
-            results["agent_image"].append({"qid": qid, "error": str(e)})
+            results["agent_image"].append({"qid": qid, "image": s["image_path"], "error": str(e)})
 
     return results
 
 
 def compute_summary(items: list[dict]) -> dict:
-    valid = [d for d in items if "error" not in d and d.get("faithfulness", 0) > 0]
-    if not valid:
-        return {"n": 0}
+    metrics = ("faithfulness", "answer_relevancy", "context_precision")
+    skipped = sum("skipped" in item for item in items)
+    valid = [
+        row for row in items
+        if "error" not in row and "skipped" not in row and
+        all(type(row.get(k)) in (int, float) and 1 <= row[k] <= 5 for k in metrics)
+    ]
     n = len(valid)
-    def avg(key: str) -> float:
-        return round(sum(d.get(key, 0) for d in valid) / n, 2)
-
-    return {
-        "n": n,
-        "faithfulness": avg("faithfulness"),
-        "answer_relevancy": avg("answer_relevancy"),
-        "context_precision": avg("context_precision"),
-        "avg_latency_s": avg("elapsed_s"),
-    }
+    result = {"total": len(items), "n": n, "skipped": skipped, "failed": len(items) - n - skipped}
+    if n:
+        for key in metrics:
+            result[key] = round(sum(row[key] for row in valid) / n, 2)
+        result["avg_latency_s"] = round(sum(row["elapsed_s"] for row in valid) / n, 2)
+    return result
 
 
 def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--images-only", action="store_true", help="仅运行图像题，缺配置或有失败时返回非零状态")
+    args = parser.parse_args()
     samples = load_golden()
+    if args.images_only:
+        samples = [s for s in samples if s.get("image_path")]
+        if not samples:
+            parser.error("找不到图像题")
     print(f"载入 Golden 样本 {len(samples)} 条")
 
     results = collect_and_judge(samples)
@@ -283,6 +295,7 @@ def main() -> None:
     ]:
         s = compute_summary(results[mode])
         summaries[mode] = s
+        print(f"{label} 共 {s['total']} 题，有效 {s['n']}，失败 {s['failed']}，跳过 {s['skipped']}")
         if s["n"] == 0:
             print(f"\n{label}: 无有效结果")
             continue
@@ -293,7 +306,7 @@ def main() -> None:
         print(f"  平均耗时:          {s['avg_latency_s']:.1f}s")
 
     RESULTS_DIR.mkdir(parents=True, exist_ok=True)
-    out = RESULTS_DIR / f"ragas_{int(time.time())}.json"
+    out = RESULTS_DIR / f"ragas_{time.time_ns()}.json"
     out.write_text(
         json.dumps(
             {"summaries": summaries, "details": results},
@@ -303,6 +316,8 @@ def main() -> None:
         encoding="utf-8",
     )
     print(f"\n详细结果已写入 {out.relative_to(ROOT)}")
+    if args.images_only and summaries["agent_image"]["n"] != len(samples):
+        raise SystemExit(1)
 
 
 if __name__ == "__main__":

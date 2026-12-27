@@ -15,7 +15,7 @@ from typing import Any
 from ..config import load_config
 from ..generation.llm_client import embed_text
 from ..ingestion.text_loader import get_asset_history, load_assets, load_regulation_chunks
-from ..router.intent_router import extract_asset_id
+from ..router.intent_router import ASSET_ID_RE, extract_asset_id
 from .vector_store import get_or_create_collection, query
 
 _ASCII_TOKEN_RE = re.compile(r"[a-z0-9]+(?:[-_.][a-z0-9]+)*")
@@ -74,6 +74,17 @@ def bm25_search(query_text: str, docs: list[dict], *, top_k: int = 6,
     return out
 
 
+def regulation_lexical_query(question: str) -> str:
+    """Bridge field vocabulary to regulation terms on the BM25 branch only."""
+    terms = []
+    if re.search(r"盐雾|盐污|盐密|esdd", question, re.I):
+        terms.append("等值附盐密度 ESDD 污秽等级")
+    if (re.search(r"复查|复验|复检|复测|验收|消缺", question)
+            and re.search(r"多久|多长|几[天日]|何时|时间|时限|期限|周期|频次|间隔", question)):
+        terms.append("验收时效 处置时效 验证周期")
+    return " ".join([question, *terms])
+
+
 def retrieve_regulations(question: str, top_k: int | None = None) -> list[dict]:
     cfg = load_config()
     top_k = top_k or cfg["retrieval"]["text_top_k"]
@@ -90,7 +101,7 @@ def retrieve_regulations(question: str, top_k: int | None = None) -> list[dict]:
         }
         for c in load_regulation_chunks()
     ]
-    lex_hits = bm25_search(question, reg_docs, top_k=top_k)
+    lex_hits = bm25_search(regulation_lexical_query(question), reg_docs, top_k=top_k)
     if not lex_hits:
         return vec_hits
     return fuse_rrf([vec_hits, lex_hits], top_k=top_k)
@@ -128,6 +139,13 @@ def retrieve_cases(question: str, *, defect_type: str | None = None,
     if inferred_aid:
         exact_hits = query(coll, emb, top_k=top_k, where=_build_where(inferred_aid))
         if exact_hits:
+            # Preserve every exact match that fits the budget for a single named
+            # asset. RRF alone can evict it in favor of an unrelated vector hit.
+            if len({m.upper() for m in ASSET_ID_RE.findall(question)}) == 1:
+                exact_ids = {hit["id"] for hit in exact_hits}
+                ranked = fuse_rrf([exact_hits, vec_hits], top_k=len(exact_hits) + len(vec_hits))
+                ranked.sort(key=lambda hit: hit["id"] not in exact_ids)
+                return ranked[:top_k]
             return fuse_rrf([exact_hits, vec_hits], top_k=top_k)
     return vec_hits
 

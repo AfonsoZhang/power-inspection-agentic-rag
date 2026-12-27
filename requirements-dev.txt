@@ -6,3 +6,6 @@ tenacity>=8.2.0
 langgraph>=0.2.0
 pytest>=8.0.0
 ruff>=0.6.0
+
+# 离线图像输入校验
+Pillow>=10.0
